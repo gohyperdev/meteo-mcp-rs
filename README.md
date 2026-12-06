@@ -4,11 +4,15 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/Built%20with-Rust-orange.svg)](https://www.rust-lang.org/)
 
-A fast, zero-API-key **Model Context Protocol (MCP)** weather server written in **Rust**, featuring an interactive **MCP App** (`ui://meteo/dashboard`) powered by the [Open-Meteo](https://open-meteo.com/) API.
+A fast, zero-API-key **Model Context Protocol (MCP)** weather server written in **Rust**, featuring interactive **MCP Apps** — both a classic dashboard (`ui://meteo/dashboard`) and an intent-driven **A2UI 1.0** generative UI (`ui://meteo/a2ui-host`) — powered by the [Open-Meteo](https://open-meteo.com/) API.
 
 **[▶ Live demo](https://gohyperdev.github.io/meteo-mcp-rs/)** — the real dashboard running in your browser against live Open-Meteo data.
 
-Ask Claude (or any MCP Apps–capable host) for the weather and get an interactive dashboard with current telemetry, European Air Quality Index (PM2.5/PM10), a 24-hour temperature & precipitation chart, and a 7-day forecast — rendered directly inside the conversation with zero API keys or external Node/Python runtimes.
+Ask Claude (or any MCP Apps–capable host) for the weather and get an interactive dashboard or an adaptive A2UI 1.0 surface tailored to your prompt — outdoor activity readiness, European Air Quality Index (PM2.5/PM10), hourly forecast charts, and multi-city comparisons — rendered directly inside the conversation with zero API keys or external Node/Python runtimes.
+
+| Adaptive Activity Readiness (`intent: "activity"`) | Multi-City Comparison (`intent: "compare"`) |
+| :---: | :---: |
+| ![A2UI 1.0 Activity Readiness UI](docs/assets/a2ui-activity-readiness.png) | ![A2UI 1.0 Multi-City Comparison UI](docs/assets/a2ui-multi-city-compare.png) |
 
 ## Features
 
