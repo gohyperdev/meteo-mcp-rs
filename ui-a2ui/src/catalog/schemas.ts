@@ -89,3 +89,35 @@ export const ActivityRecommendationBannerApi = {
     secondaryAction: ActionSchema.optional(),
   }),
 };
+
+export const SnowConditionsCardApi = {
+  name: 'SnowConditionsCard',
+  schema: z.object({
+    /** UI language (`pl` default, or `en`), typically bound to `/prefs/language`. */
+    language: DynamicStringSchema.optional(),
+    locationName: DynamicStringSchema.optional(),
+    snowDepthCm: DynamicNumberSchema.optional(),
+    snowfall24hCm: DynamicNumberSchema.optional(),
+    snowfall7dCm: DynamicNumberSchema.optional(),
+    freezingLevelM: DynamicNumberSchema.optional(),
+    elevationM: DynamicNumberSchema.optional(),
+    windGustsKmh: DynamicNumberSchema.optional(),
+    visibilityKm: DynamicNumberSchema.optional(),
+    slopeRating: DynamicStringSchema.optional(),
+    slopeTone: DynamicStringSchema.optional(),
+    liftStatus: DynamicStringSchema.optional(),
+    liftTone: DynamicStringSchema.optional(),
+  }),
+};
+
+export const SkiResortVideoCardApi = {
+  name: 'SkiResortVideoCard',
+  schema: z.object({
+    /** UI language (`pl` default, or `en`), typically bound to `/prefs/language`. */
+    language: DynamicStringSchema.optional(),
+    videoId: DynamicStringSchema.optional(),
+    resortName: DynamicStringSchema.optional(),
+    title: DynamicStringSchema.optional(),
+    badgeLabel: DynamicStringSchema.optional(),
+  }),
+};

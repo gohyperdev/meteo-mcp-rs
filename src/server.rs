@@ -1,7 +1,7 @@
 use crate::a2ui::{
     A2UI_VERSION, ActivityKind, Language, TimeframeKind, WeatherIntent,
-    build_focus_city_delta_messages, build_refresh_delta_messages, compose_comparison_a2ui,
-    compose_single_city_a2ui,
+    build_focus_city_delta_messages, build_refresh_delta_messages,
+    compose_comparison_a2ui_with_video, compose_single_city_a2ui_with_video,
 };
 use crate::open_meteo::{GeoLocation, OpenMeteoClient, WeatherReport};
 use rmcp::{
@@ -57,11 +57,11 @@ pub struct AdaptiveWeatherQuery {
     #[schemars(description = "UI composition intent: standard, activity, or compare")]
     pub intent: Option<WeatherIntent>,
     #[schemars(
-        description = "Outdoor activity context when intent is activity: running, cycling, or walking"
+        description = "Outdoor activity context when intent is activity: running, cycling, walking, skiing, or winter_hiking"
     )]
     pub activity: Option<ActivityKind>,
     #[schemars(
-        description = "Hourly forecast chart horizon (1..=48), defaults to 3 for activity and 24 for standard"
+        description = "Hourly forecast chart horizon (1..=48), defaults to 12 for skiing/winter_hiking, 3 for running/cycling/walking, and 24 for standard"
     )]
     pub hours: Option<u32>,
     #[schemars(description = "Comparison timeframe: now, today, or weekend")]
@@ -70,6 +70,10 @@ pub struct AdaptiveWeatherQuery {
         description = "UI language: pl (default) or en. Applies to geocoded place names, all server-composed text and A2UI component labels, and is preserved across interactive refreshes."
     )]
     pub language: Option<Language>,
+    #[schemars(
+        description = "Optional YouTube video/live URL or 11-char video ID (e.g. ski resort slope webcam) to embed in the A2UI surface"
+    )]
+    pub youtube_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -302,6 +306,7 @@ impl MeteoServer {
         let resolved_intent = match query.intent {
             Some(i) => i,
             None if city_list.len() > 1 => WeatherIntent::Compare,
+            None if query.activity.is_some() => WeatherIntent::Activity,
             None => WeatherIntent::Standard,
         };
 
@@ -313,7 +318,12 @@ impl MeteoServer {
                 .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
             let timeframe = query.timeframe.unwrap_or_default();
-            let messages = compose_comparison_a2ui(&reports, timeframe, language);
+            let messages = compose_comparison_a2ui_with_video(
+                &reports,
+                timeframe,
+                language,
+                query.youtube_url.as_deref(),
+            );
             let names: Vec<&str> = reports.iter().map(|r| r.location.name.as_str()).collect();
             let summary = format!(
                 "Composed A2UI 1.0 comparison ({}) for: {}.",
@@ -330,8 +340,14 @@ impl MeteoServer {
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         let activity = query.activity.unwrap_or_default();
-        let messages =
-            compose_single_city_a2ui(&report, resolved_intent, activity, query.hours, language);
+        let messages = compose_single_city_a2ui_with_video(
+            &report,
+            resolved_intent,
+            activity,
+            query.hours,
+            language,
+            query.youtube_url.as_deref(),
+        );
 
         let temp = &report.current["temperature_2m"];
         let aqi = &report.air_quality["european_aqi"];
@@ -540,7 +556,26 @@ impl ServerHandler for MeteoServer {
         };
 
         let mut ui_meta = serde_json::Map::new();
-        ui_meta.insert("ui".into(), json!({ "prefersBorder": true }));
+        if request.uri == A2UI_RESOURCE_URI {
+            ui_meta.insert(
+                "ui".into(),
+                json!({
+                    "prefersBorder": true,
+                    "csp": {
+                        "frameDomains": [
+                            "https://www.youtube-nocookie.com",
+                            "https://www.youtube.com"
+                        ],
+                        "resourceDomains": [
+                            "https://i.ytimg.com",
+                            "https://img.youtube.com"
+                        ]
+                    }
+                }),
+            );
+        } else {
+            ui_meta.insert("ui".into(), json!({ "prefersBorder": true }));
+        }
 
         let contents = ResourceContents::text(html, request.uri)
             .with_mime_type(UI_MIME_TYPE)

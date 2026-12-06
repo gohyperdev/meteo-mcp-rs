@@ -8,6 +8,8 @@ import { AirQualityGaugeImpl } from './components/AirQualityGauge';
 import { HourlyForecastChartImpl } from './components/HourlyForecastChart';
 import { MultiCityComparisonTableImpl } from './components/MultiCityComparisonTable';
 import { ActivityRecommendationBannerImpl } from './components/ActivityRecommendationBanner';
+import { SnowConditionsCardImpl } from './components/SnowConditionsCard';
+import { SkiResortVideoCardImpl } from './components/SkiResortVideoCard';
 
 export const WEATHER_COMPONENTS: ReactCatalogComponent[] = [
   CurrentWeatherCardImpl,
@@ -15,6 +17,8 @@ export const WEATHER_COMPONENTS: ReactCatalogComponent[] = [
   HourlyForecastChartImpl,
   MultiCityComparisonTableImpl,
   ActivityRecommendationBannerImpl,
+  SnowConditionsCardImpl,
+  SkiResortVideoCardImpl,
 ];
 
 const noopAgentHandler = async () => ({});

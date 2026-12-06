@@ -31,7 +31,7 @@ export function App() {
   const [isMcpHost, setIsMcpHost] = useState(false);
   const [busy, setBusy] = useState(false);
   const [displayMode, setDisplayMode] = useState<'inline' | 'fullscreen'>('inline');
-  const [activeDemo, setActiveDemo] = useState<DemoScenarioKey>('warsaw-running');
+  const [activeDemo, setActiveDemo] = useState<DemoScenarioKey>('kasprowy-ski');
   const localeRef = useRef<'pl' | 'en'>('pl');
 
   const applyMessages = useCallback((messages: ProcessableMessage[]) => {
@@ -167,6 +167,31 @@ export function App() {
                     pressureHpa: 1015,
                     precipitationMm: match.precipitationSumMm,
                     weatherCode: match.weatherCode,
+                    snow:
+                      typeof match.snowDepthCm === 'number'
+                        ? {
+                            locationName: match.city,
+                            snowDepthCm: match.snowDepthCm,
+                            snowfall24hCm: match.snowfallSumCm ?? 0,
+                            snowfall7dCm: Number(match.snowfallSumCm ?? 0) * 2,
+                            windGustsKmh: match.windMaxKmh,
+                            slopeRating:
+                              Number(match.snowDepthCm) >= 40
+                                ? 'Świetna baza śnieżna'
+                                : 'Dobre warunki śnieżne',
+                            slopeTone: 'good',
+                            liftStatus: 'Wyciągi bezpieczne',
+                            liftTone: 'good',
+                          }
+                        : {},
+                    video: match.videoId
+                      ? {
+                          videoId: match.videoId,
+                          resortName: match.resortName ?? match.city,
+                          title: match.videoTitle ?? `Podgląd stoku: ${String(match.city)}`,
+                          badgeLabel: 'Ośrodek narciarski · YouTube',
+                        }
+                      : { videoId: '' },
                   },
                 },
               },
@@ -242,15 +267,24 @@ export function App() {
     bridgeRef.current = bridge;
     const stopBridge = bridge.start();
 
+    const onOpenLink = (e: Event) => {
+      const url = (e as CustomEvent<string>).detail;
+      if (typeof url === 'string' && url.startsWith('https://')) {
+        void bridge.openLink(url);
+      }
+    };
+    window.addEventListener('meteo:open-link', onOpenLink);
+
     // If not embedded in an MCP host, load standalone preview scenario after short grace period
     const standaloneTimer = window.setTimeout(() => {
       if (!bridge.isConnected && processor.getSurfaces().size === 0) {
-        applyMessages(DEMO_SCENARIOS['warsaw-running'].messages);
+        applyMessages(DEMO_SCENARIOS['kasprowy-ski'].messages);
       }
     }, 350);
 
     return () => {
       window.clearTimeout(standaloneTimer);
+      window.removeEventListener('meteo:open-link', onOpenLink);
       stopBridge();
       subCreated.unsubscribe();
       subDeleted.unsubscribe();

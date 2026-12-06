@@ -95,6 +95,18 @@ export class McpAppsBridge {
     }
   }
 
+  async openLink(url: string): Promise<void> {
+    if (this.connected) {
+      try {
+        await this.sendRequest('ui/open-link', { url });
+        return;
+      } catch {
+        // Fall through to window.open if host does not handle ui/open-link
+      }
+    }
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
   start(): () => void {
     const onMessage = (event: MessageEvent) => {
       const msg = event.data;

@@ -22,6 +22,8 @@ pub struct GeoLocation {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WeatherReport {
     pub location: GeoLocation,
+    #[serde(default)]
+    pub elevation: Option<f64>,
     pub current: serde_json::Value,
     pub hourly: serde_json::Value,
     pub daily: serde_json::Value,
@@ -176,15 +178,15 @@ impl OpenMeteoClient {
                 ("longitude", lon.as_str()),
                 (
                     "current",
-                    "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,surface_pressure,precipitation",
+                    "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m,surface_pressure,precipitation,snowfall,snow_depth",
                 ),
                 (
                     "hourly",
-                    "temperature_2m,precipitation_probability,weather_code",
+                    "temperature_2m,precipitation_probability,weather_code,snowfall,snow_depth,freezing_level_height,visibility,wind_gusts_10m",
                 ),
                 (
                     "daily",
-                    "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,uv_index_max",
+                    "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,uv_index_max",
                 ),
                 ("timezone", "auto"),
                 ("forecast_days", "7"),
@@ -223,6 +225,9 @@ impl OpenMeteoClient {
 
         Ok(WeatherReport {
             location: loc,
+            elevation: weather_json
+                .get("elevation")
+                .and_then(serde_json::Value::as_f64),
             current: weather_json["current"].clone(),
             hourly: weather_json["hourly"].clone(),
             daily: weather_json["daily"].clone(),
