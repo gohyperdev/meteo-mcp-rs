@@ -103,6 +103,39 @@ impl OpenMeteoClient {
         self.get_report_by_coords(loc).await
     }
 
+    /// Fetches full reports for 1..=6 cities concurrently, preserving the input order.
+    pub async fn get_multi_city_reports(&self, cities: &[String]) -> Result<Vec<WeatherReport>> {
+        let cleaned: Vec<String> = cities
+            .iter()
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty())
+            .collect();
+
+        if cleaned.is_empty() {
+            return Err(anyhow!("At least one city name must be provided"));
+        }
+        if cleaned.len() > 6 {
+            return Err(anyhow!("At most 6 cities can be compared at once"));
+        }
+
+        let mut join_set = tokio::task::JoinSet::new();
+        for (idx, city) in cleaned.into_iter().enumerate() {
+            let client = self.clone();
+            join_set.spawn(async move {
+                let report = client.get_full_report(&city).await?;
+                Ok::<(usize, WeatherReport), anyhow::Error>((idx, report))
+            });
+        }
+
+        let mut ordered = Vec::new();
+        while let Some(joined) = join_set.join_next().await {
+            let pair = joined.context("City weather task panicked")??;
+            ordered.push(pair);
+        }
+        ordered.sort_by_key(|(idx, _)| *idx);
+        Ok(ordered.into_iter().map(|(_, report)| report).collect())
+    }
+
     pub async fn get_report_by_coords(&self, loc: GeoLocation) -> Result<WeatherReport> {
         let lat = loc.latitude.to_string();
         let lon = loc.longitude.to_string();
@@ -123,7 +156,7 @@ impl OpenMeteoClient {
                 ),
                 (
                     "daily",
-                    "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,uv_index_max",
+                    "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,uv_index_max",
                 ),
                 ("timezone", "auto"),
                 ("forecast_days", "7"),

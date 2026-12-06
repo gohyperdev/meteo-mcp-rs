@@ -2,3 +2,5 @@
 .DS_Store
 *.swp
 .env
+ui-a2ui/node_modules
+

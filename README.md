@@ -4,40 +4,60 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/Built%20with-Rust-orange.svg)](https://www.rust-lang.org/)
 
-A fast, zero-API-key **Model Context Protocol (MCP)** weather server written in **Rust**, featuring an interactive **MCP App** (`ui://meteo/dashboard`) powered by the [Open-Meteo](https://open-meteo.com/) API.
+A fast, zero-API-key **Model Context Protocol (MCP)** weather server written in **Rust**, featuring interactive **MCP Apps** — both a classic dashboard (`ui://meteo/dashboard`) and an intent-driven **A2UI 1.0** generative UI (`ui://meteo/a2ui-host`) — powered by the [Open-Meteo](https://open-meteo.com/) API.
 
 **[▶ Live demo](https://gohyperdev.github.io/meteo-mcp-rs/)** — the real dashboard running in your browser against live Open-Meteo data.
 
-Ask Claude (or any MCP Apps–capable host) for the weather and get an interactive dashboard with current telemetry, European Air Quality Index (PM2.5/PM10), a 24-hour temperature & precipitation chart, and a 7-day forecast — rendered directly inside the conversation with zero API keys or external Node/Python runtimes.
+Ask Claude (or any MCP Apps–capable host) for the weather and get an interactive dashboard or an adaptive A2UI 1.0 surface tailored to your prompt — outdoor activity readiness, European Air Quality Index (PM2.5/PM10), hourly forecast charts, and multi-city comparisons — rendered directly inside the conversation with zero API keys or external Node/Python runtimes.
+
+| Adaptive Activity Readiness (`intent: "activity"`) | Multi-City Comparison (`intent: "compare"`) |
+| :---: | :---: |
+| ![A2UI 1.0 Activity Readiness UI](docs/assets/a2ui-activity-readiness.png) | ![A2UI 1.0 Multi-City Comparison UI](docs/assets/a2ui-multi-city-compare.png) |
 
 ## Features
 
-- **Single self-contained binary**: `ui/dashboard.html` is embedded at compile time (`include_str!`), zero runtime asset dependencies.
+- **Single self-contained binary**: `ui/dashboard.html` and `ui-a2ui/dist/index.html` are embedded at compile time (`include_str!`), zero runtime asset dependencies.
 - **No API keys required**: Uses Open-Meteo's free Geocoding, Forecast, and Air Quality APIs.
-- **MCP Apps (`2026-01-26`) compliant**:
-  - Serves UI resource `ui://meteo/dashboard` with MIME type `text/html;profile=mcp-app`.
+- **MCP Apps (`2026-01-26`) + A2UI 1.0 Generative UI**:
+  - Serves `ui://meteo/dashboard` (classic dashboard) and `ui://meteo/a2ui-host` (adaptive A2UI 1.0 generative surface host) with MIME type `text/html;profile=mcp-app`.
   - Attaches `_meta.ui.resourceUri` and `_meta.ui.visibility` metadata to tools.
   - Supports host theme variables (`light` / `dark`), `ResizeObserver` auto-sizing, and inline/fullscreen display modes.
-- **Interactive UI-to-Server refreshes**:
+- **Interactive UI-to-Server refreshes & actions**:
   - `get_weather_dashboard` (`visibility: ["model", "app"]`): Geocodes a city name and returns full weather + air quality telemetry.
   - `refresh_by_coords` (`visibility: ["app"]`): App-only hidden tool for instant coordinate-based refreshes and city preset pills without cluttering the LLM's tool list.
+  - `get_adaptive_weather` (`visibility: ["model", "app"]`): Composes intent-driven A2UI 1.0 surfaces (`standard`, outdoor `activity` readiness for running/cycling/walking, or concurrent multi-city `compare`).
+  - `a2ui_weather_action` (`visibility: ["app"]`): Handles bidirectional A2UI `callAgentFunction` actions (`refreshWeather`, `focusCity`, `setForecastHours`) and returns `updateDataModel` deltas.
 - **Graceful degradation**: If air quality telemetry is temporarily unavailable, the weather forecast still succeeds.
 
 ## Architecture
 
 ```text
-┌──────────────────────────────┐        stdio (JSON-RPC)        ┌──────────────────────────────┐
-│   MCP Host (Claude / IDE)    │ ◄────────────────────────────► │       meteo-mcp-rs           │
-│                              │                                │                              │
-│  ┌────────────────────────┐  │  tools/call + structuredData   │  • OpenMeteoClient (reqwest) │
-│  │  ui://meteo/dashboard  │  │ ◄────────────────────────────► │  • MeteoServer (rmcp 3.10)   │
-│  │  (Sandboxed Iframe)    │  │  resources/read (MCP App HTML) │  • Embedded ui/dashboard.html│
-│  └────────────────────────┘  │                                └──────────────┬───────────────┘
-└──────────────────────────────┘                                               │ HTTPS (rustls)
-                                                                               ▼
-                                                                    Open-Meteo Public APIs
-                                                             (Geocoding / Forecast / Air Quality)
+┌────────────────────────────────┐       stdio (JSON-RPC)       ┌────────────────────────────────────┐
+│    MCP Host (Claude / IDE)     │ ◄──────────────────────────► │            meteo-mcp-rs            │
+│                                │                              │                                    │
+│  ┌──────────────────────────┐  │  tools/call + structuredData │  • OpenMeteoClient (reqwest)       │
+│  │  ui://meteo/a2ui-host    │  │ ◄──────────────────────────► │  • A2UI 1.0 Composer (src/a2ui.rs) │
+│  │  (React 19 + A2UI 1.0)   │  │  createSurface /             │  • MeteoServer (rmcp 3.10)         │
+│  ├──────────────────────────┤  │  updateDataModel deltas      │  • Embedded ui-a2ui/dist/index.html│
+│  │  ui://meteo/dashboard    │  │  resources/read (MCP App)    │  • Embedded ui/dashboard.html      │
+│  │  (Classic Dashboard UI)  │  │                              └─────────────────┬──────────────────┘
+│  └──────────────────────────┘  │                                                │ HTTPS (rustls)
+└────────────────────────────────┘                                                ▼
+                                                                       Open-Meteo Public APIs
+                                                                (Geocoding / Forecast / Air Quality)
 ```
+
+## A2UI 1.0 Generative Intents & Weather Catalog
+
+`get_adaptive_weather` dynamically composes an **A2UI 1.0** component tree (`createSurface`) from the reusable weather catalog (`https://meteo-a2ui.dev/catalogs/weather/v1_0/catalog.json`) based on user intent:
+
+| Intent | Example Prompt | Composed A2UI Surface |
+| --- | --- | --- |
+| `activity` (`running` / `cycling` / `walking`) | *"Can I go for a run in Warsaw right now?"* | `ActivityRecommendationBanner` + `AirQualityGauge` + focused `3h` `HourlyForecastChart` |
+| `compare` (`now` / `today` / `weekend`, 2–6 cities) | *"Compare weekend weather in Gdańsk, Kraków, and Zakopane"* | `MultiCityComparisonTable` + per-city `CurrentWeatherCard`s + interactive `HourlyForecastChart` |
+| `standard` | *"Show adaptive weather for Tokyo"* | `CurrentWeatherCard` + `AirQualityGauge` (when available) + `24h` `HourlyForecastChart` |
+
+Interactive UI controls (clicking a city row, switching `3h / 12h / 24h` forecast horizon, refreshing telemetry, or toggling `°C / °F`) invoke `callAgentFunction` → handled directly by the app-only `a2ui_weather_action` tool via lightweight `updateDataModel` JSON Pointer deltas without extra LLM round-trips.
 
 ## Quick Start
 
@@ -138,17 +158,26 @@ npx @modelcontextprotocol/inspector ./target/release/meteo-mcp-rs
 | --- | --- | --- | --- |
 | `get_weather_dashboard` | `["model", "app"]` | `city: string` | Geocodes a city and returns current weather, 24h hourly, 7-day forecast, and EU AQI telemetry. |
 | `refresh_by_coords` | `["app"]` | `name: string`, `latitude: number`, `longitude: number` | App-only tool used by the interactive UI to refresh or switch preset cities without geocoding. |
+| `get_adaptive_weather` | `["model", "app"]` | `city?: string`, `cities?: string[]`, `intent?: "standard" \| "activity" \| "compare"`, `activity?: "running" \| "cycling" \| "walking"`, `hours?: number`, `timeframe?: "now" \| "today" \| "weekend"` | Composes an intent-driven A2UI 1.0 generative weather surface (activity readiness, multi-city comparison for up to 6 cities, or tailored forecast). |
+| `a2ui_weather_action` | `["app"]` | `surfaceId: string`, `functionCallId: string`, `call: string`, `args?: object` | App-only bidirectional A2UI action handler returning `updateDataModel` and `agentFunctionResponse` deltas. |
 
 ### Resources
 
 | URI | MIME Type | Description |
 | --- | --- | --- |
 | `ui://meteo/dashboard` | `text/html;profile=mcp-app` | Self-contained HTML/CSS/SVG/JS interactive weather dashboard (`include_str!`). |
+| `ui://meteo/a2ui-host` | `text/html;profile=mcp-app` | Self-contained single-file React + A2UI 1.0 generative weather renderer (`include_str!`). |
 
 ## Development
 
 ```bash
-# Check formatting
+# Rebuild the embedded single-file A2UI 1.0 host (only needed when editing ui-a2ui/)
+(cd ui-a2ui && npm ci && npm run build)
+
+# Or run the A2UI host in standalone browser preview mode with demo scenarios
+(cd ui-a2ui && npm run dev)
+
+# Check Rust formatting
 cargo fmt --all -- --check
 
 # Lint
