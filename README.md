@@ -25,7 +25,7 @@ Ask Claude (or any MCP Apps–capable host) for the weather and get an interacti
 - **Interactive UI-to-Server refreshes & actions**:
   - `get_weather_dashboard` (`visibility: ["model", "app"]`): Geocodes a city name and returns full weather + air quality telemetry.
   - `refresh_by_coords` (`visibility: ["app"]`): App-only hidden tool for instant coordinate-based refreshes and city preset pills without cluttering the LLM's tool list.
-  - `get_adaptive_weather` (`visibility: ["model", "app"]`): Composes intent-driven A2UI 1.0 surfaces (`standard`, outdoor `activity` readiness for running/cycling/walking, or concurrent multi-city `compare`) in Polish (default) or English (`language: "en"`).
+  - `get_adaptive_weather` (`visibility: ["model", "app"]`): Composes intent-driven A2UI 1.0 surfaces (`standard`, outdoor `activity` readiness for running/cycling/walking/skiing/winter hiking, snow & ski telemetry, privacy-preserving YouTube ski slope embeds, or concurrent multi-city `compare`) in Polish (default) or English (`language: "en"`).
   - `a2ui_weather_action` (`visibility: ["app"]`): Handles bidirectional A2UI `callAgentFunction` actions (`refreshWeather`, `focusCity`, `setForecastHours`) and returns `updateDataModel` deltas.
 - **Graceful degradation**: If air quality telemetry is temporarily unavailable, the weather forecast still succeeds.
 
@@ -55,9 +55,10 @@ Ask Claude (or any MCP Apps–capable host) for the weather and get an interacti
 
 | Intent | Example Prompt | Composed A2UI Surface |
 | --- | --- | --- |
-| `activity` (`running` / `cycling` / `walking`) | *"Can I go for a run in Warsaw right now?"* | `ActivityRecommendationBanner` + `AirQualityGauge` + focused `3h` `HourlyForecastChart` |
-| `compare` (`now` / `today` / `weekend`, 2–6 cities) | *"Compare weekend weather in Gdańsk, Kraków, and Zakopane"* | `MultiCityComparisonTable` + per-city `CurrentWeatherCard`s + interactive `HourlyForecastChart` |
-| `standard` | *"Show adaptive weather for Tokyo"* | `CurrentWeatherCard` + `AirQualityGauge` (when available) + `24h` `HourlyForecastChart` |
+| `activity` (`skiing` / `winter_hiking`) | *"Jakie są warunki na narty w Zakopanem?"* / *"Ski conditions in Zermatt"* | `ActivityRecommendationBanner` + `SnowConditionsCard` (snow base, 24h/7d snowfall, 0°C freezing level, lift wind gusts) + `SkiResortVideoCard` (`youtube-nocookie.com` façade) + `HourlyForecastChart` |
+| `activity` (`running` / `cycling` / `walking`) | *"Can I go for a run in Warsaw right now?"* | `ActivityRecommendationBanner` (with winter black-ice detection) + `AirQualityGauge` + focused `3h` `HourlyForecastChart` |
+| `compare` (`now` / `today` / `weekend`, 2–6 cities) | *"Compare ski conditions in Białka Tatrzańska, Szczyrk, and Zieleniec"* | `MultiCityComparisonTable` (auto-adds snow column when snow is present) + per-city `CurrentWeatherCard`s + focused `SnowConditionsCard`, `SkiResortVideoCard`, and `HourlyForecastChart` |
+| `standard` | *"Show adaptive weather for Tokyo"* | `CurrentWeatherCard` + `SnowConditionsCard` (auto-injected when snow is present) + `AirQualityGauge` + `24h` `HourlyForecastChart` |
 
 ### Language
 
@@ -181,7 +182,7 @@ npx @modelcontextprotocol/inspector ./target/release/meteo-mcp-rs
 | --- | --- | --- | --- |
 | `get_weather_dashboard` | `["model", "app"]` | `city: string`, `language?: "pl" \| "en"` | Geocodes a city and returns current weather, 24h hourly, 7-day forecast, and EU AQI telemetry. `language` controls geocoded place names (default `pl`). |
 | `refresh_by_coords` | `["app"]` | `name: string`, `latitude: number`, `longitude: number` | App-only tool used by the interactive UI to refresh or switch preset cities without geocoding. |
-| `get_adaptive_weather` | `["model", "app"]` | `city?: string`, `cities?: string[]`, `intent?: "standard" \| "activity" \| "compare"`, `activity?: "running" \| "cycling" \| "walking"`, `hours?: number`, `timeframe?: "now" \| "today" \| "weekend"`, `language?: "pl" \| "en"` | Composes an intent-driven A2UI 1.0 generative weather surface (activity readiness, multi-city comparison for up to 6 cities, or tailored forecast). `language` (default `pl`) localizes place names, server-composed text, and UI labels. |
+| `get_adaptive_weather` | `["model", "app"]` | `city?: string`, `cities?: string[]`, `intent?: "standard" \| "activity" \| "compare"`, `activity?: "running" \| "cycling" \| "walking" \| "skiing" \| "winter_hiking"`, `hours?: number`, `timeframe?: "now" \| "today" \| "weekend"`, `language?: "pl" \| "en"`, `youtube_url?: string` | Composes an intent-driven A2UI 1.0 generative weather surface (ski/snow & outdoor activity readiness, YouTube slope video embeds, multi-city comparison for up to 6 cities, or tailored forecast). `language` (default `pl`) localizes place names, server-composed text, and UI labels. |
 | `a2ui_weather_action` | `["app"]` | `surfaceId: string`, `functionCallId: string`, `call: string`, `args?: object` | App-only bidirectional A2UI action handler returning `updateDataModel` and `agentFunctionResponse` deltas. `args.language` (bound to `/prefs/language`) keeps refreshes in the surface's language. |
 
 ### Resources

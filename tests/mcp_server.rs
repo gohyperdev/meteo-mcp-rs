@@ -75,8 +75,11 @@ async fn spawn_mock_open_meteo() -> String {
                         "apparent_temperature": 15.8,
                         "weather_code": 2,
                         "wind_speed_10m": 18.2,
+                        "wind_gusts_10m": 27.5,
                         "surface_pressure": 1012.4,
-                        "precipitation": 0.0
+                        "precipitation": 0.0,
+                        "snowfall": 0.0,
+                        "snow_depth": 0.0
                     });
                     let current: serde_json::Map<String, serde_json::Value> = full_current
                         .as_object()
@@ -242,11 +245,18 @@ async fn mcp_server_exposes_tools_ui_resource_and_handles_calls() {
             uri,
             mime_type,
             text,
-            ..
+            meta,
         } => {
             assert_eq!(uri, A2UI_RESOURCE_URI);
             assert_eq!(mime_type.as_deref(), Some(UI_MIME_TYPE));
             assert_eq!(text, A2UI_HTML);
+            assert_eq!(
+                meta.as_ref().unwrap().0["ui"]["csp"]["frameDomains"],
+                json!([
+                    "https://www.youtube-nocookie.com",
+                    "https://www.youtube.com"
+                ])
+            );
         }
         other => panic!("expected text resource contents, got: {other:?}"),
     }
@@ -436,6 +446,44 @@ async fn mcp_server_exposes_tools_ui_resource_and_handles_calls() {
     assert_eq!(
         advice["updateDataModel"]["value"]["headline"],
         json!("Cycling: good conditions to head out")
+    );
+
+    // 11. Skiing intent composes SnowConditionsCard + SkiResortVideoCard in English
+    let mut ski_args = serde_json::Map::new();
+    ski_args.insert("city".into(), json!("Zakopane"));
+    ski_args.insert("activity".into(), json!("skiing"));
+    ski_args.insert("language".into(), json!("en"));
+    ski_args.insert(
+        "youtube_url".into(),
+        json!("https://www.youtube.com/watch?v=JcggkAPPwhc"),
+    );
+    let ski_res = mcp_client
+        .call_tool(CallToolRequestParams::new("get_adaptive_weather").with_arguments(ski_args))
+        .await
+        .unwrap();
+    assert_ne!(ski_res.is_error, Some(true));
+    let ski_cs = &ski_res.structured_content.unwrap()["a2uiMessages"][0]["createSurface"];
+    assert_eq!(
+        ski_cs["dataModel"]["video"]["videoId"],
+        json!("JcggkAPPwhc")
+    );
+    assert_eq!(
+        ski_cs["dataModel"]["video"]["badgeLabel"],
+        json!("YouTube · Video")
+    );
+    assert!(
+        ski_cs["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["component"] == json!("SnowConditionsCard"))
+    );
+    assert!(
+        ski_cs["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["component"] == json!("SkiResortVideoCard"))
     );
 
     drop(mcp_client);

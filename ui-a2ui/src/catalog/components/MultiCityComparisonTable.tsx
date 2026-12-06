@@ -13,6 +13,8 @@ export interface CityComparisonRow {
   tempMinC: number;
   tempMaxC: number;
   precipitationSumMm: number;
+  snowDepthCm?: number;
+  snowfallSumCm?: number;
   windMaxKmh: number;
   europeanAqi?: number | null;
 }
@@ -23,6 +25,11 @@ export const MultiCityComparisonTableImpl = createComponentImplementation(
     const unit = props.unit === 'F' ? 'F' : 'C';
     const t = strings(props.language);
     const rows = (Array.isArray(props.rows) ? props.rows : []) as CityComparisonRow[];
+    const showSnowColumn = rows.some(
+      (r) =>
+        (typeof r.snowDepthCm === 'number' && r.snowDepthCm > 0) ||
+        (typeof r.snowfallSumCm === 'number' && r.snowfallSumCm > 0),
+    );
     const onSelectCity = typeof props.onSelectCity === 'function' ? props.onSelectCity : undefined;
 
     const handleRowClick = (row: CityComparisonRow) => {
@@ -56,6 +63,7 @@ export const MultiCityComparisonTableImpl = createComponentImplementation(
                 <th>{t.colCity}</th>
                 <th>{t.colConditions}</th>
                 <th>{t.colTemp}</th>
+                {showSnowColumn ? <th>{t.colSnow}</th> : null}
                 <th>{t.colPrecip}</th>
                 <th>{t.colWind}</th>
                 <th>EU AQI</th>
@@ -93,6 +101,17 @@ export const MultiCityComparisonTableImpl = createComponentImplementation(
                       {formatTemp(row.tempMinC, unit)} /{' '}
                       <strong>{formatTemp(row.tempMaxC, unit)}</strong>
                     </td>
+                    {showSnowColumn ? (
+                      <td>
+                        <strong>{Math.round(row.snowDepthCm ?? 0)} cm</strong>
+                        {(row.snowfallSumCm ?? 0) > 0 ? (
+                          <span className="card-subtitle">
+                            {' '}
+                            (+{(row.snowfallSumCm ?? 0).toFixed(1)} cm)
+                          </span>
+                        ) : null}
+                      </td>
+                    ) : null}
                     <td>{row.precipitationSumMm.toFixed(1)} mm</td>
                     <td>{row.windMaxKmh.toFixed(1)} km/h</td>
                     <td>

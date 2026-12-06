@@ -70,6 +70,8 @@ pub enum ActivityKind {
     Running,
     Cycling,
     Walking,
+    Skiing,
+    WinterHiking,
 }
 
 impl ActivityKind {
@@ -78,6 +80,8 @@ impl ActivityKind {
             Self::Running => "running",
             Self::Cycling => "cycling",
             Self::Walking => "walking",
+            Self::Skiing => "skiing",
+            Self::WinterHiking => "winter_hiking",
         }
     }
 
@@ -86,7 +90,13 @@ impl ActivityKind {
             Self::Running => language.pick("Bieganie", "Running"),
             Self::Cycling => language.pick("Rower", "Cycling"),
             Self::Walking => language.pick("Spacer", "Walking"),
+            Self::Skiing => language.pick("Narty / Snowboard", "Skiing / Snowboarding"),
+            Self::WinterHiking => language.pick("Góry zimą", "Winter hiking"),
         }
+    }
+
+    pub fn is_winter_sport(self) -> bool {
+        matches!(self, Self::Skiing | Self::WinterHiking)
     }
 }
 
@@ -214,6 +224,305 @@ fn build_aqi_data(report: &WeatherReport, language: Language) -> Option<Value> {
     }))
 }
 
+fn first_hourly_num(report: &WeatherReport, key: &str) -> Option<f64> {
+    report
+        .hourly
+        .get(key)
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.iter().find_map(Value::as_f64))
+}
+
+fn sum_hourly_num(report: &WeatherReport, key: &str, count: usize) -> f64 {
+    report
+        .hourly
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().take(count).filter_map(Value::as_f64).sum())
+        .unwrap_or(0.0)
+}
+
+fn build_snow_data(
+    report: &WeatherReport,
+    force_include: bool,
+    language: Language,
+) -> Option<Value> {
+    let snow_depth_m = num(&report.current, "snow_depth")
+        .or_else(|| first_hourly_num(report, "snow_depth"))
+        .unwrap_or(0.0);
+    let snow_depth_cm = (snow_depth_m * 100.0).max(0.0);
+
+    let hourly_snowfall_24h = sum_hourly_num(report, "snowfall", 24);
+    let daily_snowfall_today = report
+        .daily
+        .get("snowfall_sum")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let current_snowfall = num(&report.current, "snowfall").unwrap_or(0.0);
+    let snowfall_24h_cm = hourly_snowfall_24h
+        .max(daily_snowfall_today)
+        .max(current_snowfall);
+
+    let snowfall_7d_cm: f64 = report
+        .daily
+        .get("snowfall_sum")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(Value::as_f64).sum())
+        .unwrap_or(snowfall_24h_cm);
+
+    let has_snow_signal = snow_depth_cm >= 1.0 || snowfall_24h_cm >= 0.2 || snowfall_7d_cm >= 1.0;
+    if !force_include && !has_snow_signal {
+        return None;
+    }
+
+    let freezing_level_m = first_hourly_num(report, "freezing_level_height");
+    let visibility_km = first_hourly_num(report, "visibility").map(|v| (v / 1000.0).max(0.0));
+    let wind_gusts_kmh = num(&report.current, "wind_gusts_10m")
+        .or_else(|| first_hourly_num(report, "wind_gusts_10m"))
+        .or_else(|| num(&report.current, "wind_speed_10m"))
+        .unwrap_or(0.0);
+
+    let (slope_rating, slope_tone) = if snow_depth_cm >= 40.0 {
+        (
+            language.pick("Świetna baza śnieżna", "Excellent snow base"),
+            "good",
+        )
+    } else if snow_depth_cm >= 15.0 {
+        (
+            language.pick("Dobre warunki śnieżne", "Good snow conditions"),
+            "good",
+        )
+    } else if snow_depth_cm >= 1.0 || snowfall_24h_cm >= 2.0 {
+        (
+            language.pick("Cienka warstwa śniegu", "Thin snow cover"),
+            "fair",
+        )
+    } else {
+        (
+            language.pick("Brak naturalnej pokrywy", "No natural snowpack"),
+            "poor",
+        )
+    };
+
+    let (lift_status, lift_tone) = if wind_gusts_kmh > 65.0 {
+        (
+            language.pick("Ryzyko wstrzymania kolei", "Risk of lift hold"),
+            "poor",
+        )
+    } else if wind_gusts_kmh > 45.0 {
+        (
+            language.pick("Silne porywy na grani", "Strong ridge gusts"),
+            "fair",
+        )
+    } else {
+        (
+            language.pick("Wyciągi bezpieczne", "Lifts operating normally"),
+            "good",
+        )
+    };
+
+    Some(json!({
+        "locationName": report.location.name,
+        "snowDepthCm": (snow_depth_cm * 10.0).round() / 10.0,
+        "snowfall24hCm": (snowfall_24h_cm * 10.0).round() / 10.0,
+        "snowfall7dCm": (snowfall_7d_cm * 10.0).round() / 10.0,
+        "freezingLevelM": freezing_level_m.map(f64::round),
+        "elevationM": report.elevation.map(f64::round),
+        "windGustsKmh": (wind_gusts_kmh * 10.0).round() / 10.0,
+        "visibilityKm": visibility_km.map(|v| (v * 10.0).round() / 10.0),
+        "slopeRating": slope_rating,
+        "slopeTone": slope_tone,
+        "liftStatus": lift_status,
+        "liftTone": lift_tone,
+    }))
+}
+
+/// Extracts and validates an 11-character YouTube video ID from a raw ID or standard YouTube URL.
+pub fn extract_youtube_id(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let is_valid_id = |s: &str| {
+        s.len() == 11
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    };
+
+    if is_valid_id(trimmed) {
+        return Some(trimmed.to_string());
+    }
+
+    if let Some((_, query)) = trimmed.split_once("v=") {
+        let candidate = query.split(['&', '#', '?']).next().unwrap_or("");
+        if is_valid_id(candidate) {
+            return Some(candidate.to_string());
+        }
+    }
+
+    for prefix in [
+        "youtu.be/",
+        "youtube.com/embed/",
+        "youtube-nocookie.com/embed/",
+        "youtube.com/live/",
+        "youtube.com/shorts/",
+    ] {
+        if let Some((_, tail)) = trimmed.split_once(prefix) {
+            let candidate = tail.split(['?', '&', '#', '/']).next().unwrap_or("");
+            if is_valid_id(candidate) {
+                return Some(candidate.to_string());
+            }
+        }
+    }
+
+    None
+}
+
+struct SkiResortPreset {
+    slugs: &'static [&'static str],
+    lat: f64,
+    lon: f64,
+    video_id: &'static str,
+    resort_name: &'static str,
+    title_pl: &'static str,
+    title_en: &'static str,
+}
+
+const SKI_RESORT_PRESETS: &[SkiResortPreset] = &[
+    SkiResortPreset {
+        slugs: &["bialka", "kotelnica", "bukowina"],
+        lat: 49.3890,
+        lon: 20.1050,
+        video_id: "eUosdXtIAww",
+        resort_name: "Kotelnica Białczańska",
+        title_pl: "Białka Tatrzańska — Trasa Nartostrada 4K",
+        title_en: "Białka Tatrzańska — Nartostrada Slope Run 4K",
+    },
+    SkiResortPreset {
+        slugs: &["zakopane", "kasprowy", "kuznice"],
+        lat: 49.2992,
+        lon: 19.9496,
+        video_id: "JcggkAPPwhc",
+        resort_name: "PKL Kasprowy Wierch",
+        title_pl: "Kasprowy Wierch — Dolina Gąsienicowa & Goryczkowa",
+        title_en: "Kasprowy Wierch — Gąsienicowa & Goryczkowa Slopes",
+    },
+    SkiResortPreset {
+        slugs: &["szczyrk", "skrzyczne"],
+        lat: 49.7189,
+        lon: 19.0270,
+        video_id: "5YSeRNvnuWM",
+        resort_name: "Szczyrk Mountain Resort",
+        title_pl: "Szczyrk Mountain Resort — Trasy i warunki na stoku",
+        title_en: "Szczyrk Mountain Resort — Slopes & Conditions",
+    },
+    SkiResortPreset {
+        slugs: &["zieleniec", "duszniki"],
+        lat: 50.3320,
+        lon: 16.3910,
+        video_id: "FN7r6WsEm1g",
+        resort_name: "Zieleniec Sport Arena",
+        title_pl: "Zieleniec Sport Arena — Podgląd ze stoku",
+        title_en: "Zieleniec Sport Arena — Slope View",
+    },
+    SkiResortPreset {
+        slugs: &["karpacz", "szklarska", "sniezka"],
+        lat: 50.7748,
+        lon: 15.7560,
+        video_id: "3q2GWyrMOvQ",
+        resort_name: "Winterpol Karpacz",
+        title_pl: "Karpacz — Stok Winterpol Biały Jar",
+        title_en: "Karpacz — Winterpol Biały Jar Slope",
+    },
+    SkiResortPreset {
+        slugs: &["zermatt", "matterhorn", "cervinia"],
+        lat: 46.0207,
+        lon: 7.7491,
+        video_id: "VZ-nf7LUMVQ",
+        resort_name: "Zermatt Matterhorn Paradise",
+        title_pl: "Zermatt — Zjazd z Matterhorn Glacier Paradise 4K",
+        title_en: "Zermatt — Matterhorn Glacier Paradise Descent 4K",
+    },
+    SkiResortPreset {
+        slugs: &["livigno", "carosello", "mottolino"],
+        lat: 46.5386,
+        lon: 10.1357,
+        video_id: "oB0ljXekvgc",
+        resort_name: "Livigno Carosello 3000 & Mottolino",
+        title_pl: "Livigno — Przegląd tras narciarskich 4K",
+        title_en: "Livigno — Carosello 3000 & Mottolino 4K Overview",
+    },
+];
+
+fn approx_distance_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let dlat = (lat2 - lat1) * 111.0;
+    let avg_lat_rad = ((lat1 + lat2) * 0.5).to_radians();
+    let dlon = (lon2 - lon1) * 111.0 * avg_lat_rad.cos();
+    (dlat * dlat + dlon * dlon).sqrt()
+}
+
+fn resolve_ski_resort_video(
+    report: &WeatherReport,
+    explicit_youtube: Option<&str>,
+    language: Language,
+) -> Option<Value> {
+    if let Some(id) = explicit_youtube.and_then(extract_youtube_id) {
+        let prefix = language.pick("Wideo ze stoku", "Slope video");
+        return Some(json!({
+            "videoId": id,
+            "resortName": report.location.name,
+            "title": format!("{prefix} · {}", report.location.name),
+            "badgeLabel": language.pick("YouTube · Wideo", "YouTube · Video"),
+        }));
+    }
+
+    let badge = language.pick("Ośrodek narciarski · YouTube", "Ski resort · YouTube");
+    let city_slug = slugify(&report.location.name);
+    if let Some(preset) = SKI_RESORT_PRESETS.iter().find(|preset| {
+        preset.slugs.iter().any(|s| city_slug.contains(s))
+            && approx_distance_km(
+                report.location.latitude,
+                report.location.longitude,
+                preset.lat,
+                preset.lon,
+            ) <= 80.0
+    }) {
+        return Some(json!({
+            "videoId": preset.video_id,
+            "resortName": preset.resort_name,
+            "title": language.pick(preset.title_pl, preset.title_en),
+            "badgeLabel": badge,
+        }));
+    }
+
+    let nearest = SKI_RESORT_PRESETS
+        .iter()
+        .map(|preset| {
+            let dist = approx_distance_km(
+                report.location.latitude,
+                report.location.longitude,
+                preset.lat,
+                preset.lon,
+            );
+            (dist, preset)
+        })
+        .filter(|(dist, _)| *dist <= 22.0)
+        .min_by(|(a, _), (b, _)| a.total_cmp(b));
+
+    if let Some((_, preset)) = nearest {
+        return Some(json!({
+            "videoId": preset.video_id,
+            "resortName": preset.resort_name,
+            "title": language.pick(preset.title_pl, preset.title_en),
+            "badgeLabel": badge,
+        }));
+    }
+
+    None
+}
+
 fn evaluate_activity_advice(
     report: &WeatherReport,
     activity: ActivityKind,
@@ -224,6 +533,61 @@ fn evaluate_activity_advice(
     let wind = num(&report.current, "wind_speed_10m").unwrap_or(0.0);
     let precip = num(&report.current, "precipitation").unwrap_or(0.0);
     let aqi = num(&report.air_quality, "european_aqi");
+
+    if activity.is_winter_sport() {
+        let snow_depth_cm = num(&report.current, "snow_depth")
+            .or_else(|| first_hourly_num(report, "snow_depth"))
+            .unwrap_or(0.0)
+            * 100.0;
+        let snowfall_24h_cm = sum_hourly_num(report, "snowfall", 24)
+            .max(num(&report.current, "snowfall").unwrap_or(0.0));
+        let wind_gusts = num(&report.current, "wind_gusts_10m")
+            .or_else(|| first_hourly_num(report, "wind_gusts_10m"))
+            .unwrap_or(wind);
+        let visibility_km = first_hourly_num(report, "visibility").map(|v| v / 1000.0);
+
+        let (verdict, tail) =
+            if wind_gusts > 65.0 || (snow_depth_cm < 3.0 && snowfall_24h_cm < 1.0 && temp > 4.0) {
+                (
+                    "avoid",
+                    language.pick("trudne warunki zimowe", "poor winter conditions"),
+                )
+            } else if wind_gusts > 45.0
+                || snow_depth_cm < 15.0
+                || visibility_km.is_some_and(|v| v < 1.5)
+            {
+                (
+                    "caution",
+                    language.pick(
+                        "warunki wymagają ostrożności",
+                        "conditions call for caution",
+                    ),
+                )
+            } else {
+                (
+                    "recommended",
+                    language.pick("świetne warunki na stok", "great slope conditions"),
+                )
+            };
+
+        let headline = format!("{}: {}", activity.display(language), tail);
+        let summary = match language {
+            Language::Pl => format!(
+                "{}: {:.1}°C, pokrywa śnieżna {:.0} cm (świeży opad 24h: +{:.1} cm), porywy wiatru {:.0} km/h.",
+                report.location.name, temp, snow_depth_cm, snowfall_24h_cm, wind_gusts
+            ),
+            Language::En => format!(
+                "{}: {:.1}°C, snow base {:.0} cm (24h fresh snowfall: +{:.1} cm), wind gusts {:.0} km/h.",
+                report.location.name, temp, snow_depth_cm, snowfall_24h_cm, wind_gusts
+            ),
+        };
+
+        return json!({
+            "verdict": verdict,
+            "headline": headline,
+            "summary": summary,
+        });
+    }
 
     let max_precip_prob = report
         .hourly
@@ -237,12 +601,18 @@ fn evaluate_activity_advice(
         })
         .unwrap_or(0.0);
 
+    let icy_risk = temp <= 1.0 && (precip > 0.0 || sum_hourly_num(report, "snowfall", 6) > 0.2);
+
     let (verdict, tail) = if aqi.is_some_and(|v| v > 60.0) || wind > 45.0 || precip > 3.0 {
         (
             "avoid",
             language.pick("lepiej przełożyć trening", "better postpone your workout"),
         )
-    } else if aqi.is_some_and(|v| v > 40.0) || max_precip_prob >= 60.0 || wind > 28.0 || temp < -5.0
+    } else if aqi.is_some_and(|v| v > 40.0)
+        || max_precip_prob >= 60.0
+        || wind > 28.0
+        || temp < -5.0
+        || icy_risk
     {
         (
             "caution",
@@ -263,15 +633,23 @@ fn evaluate_activity_advice(
         Some(v) => format!("EU AQI {}", v.round() as i64),
         None => language.pick("brak danych AQI", "no AQI data").to_string(),
     };
+    let ice_note = if icy_risk {
+        language.pick(
+            " Uwaga: możliwe oblodzenie nawierzchni.",
+            " Note: possible icy surfaces.",
+        )
+    } else {
+        ""
+    };
 
     let summary = match language {
         Language::Pl => format!(
-            "{}: {:.1}°C, wiatr {:.0} km/h, {}, maks. szansa opadów w ciągu {}h: {:.0}%.",
-            report.location.name, temp, wind, aqi_part, hours_limit, max_precip_prob
+            "{}: {:.1}°C, wiatr {:.0} km/h, {}, maks. szansa opadów w ciągu {}h: {:.0}%.{}",
+            report.location.name, temp, wind, aqi_part, hours_limit, max_precip_prob, ice_note
         ),
         Language::En => format!(
-            "{}: {:.1}°C, wind {:.0} km/h, {}, max. chance of precipitation within {}h: {:.0}%.",
-            report.location.name, temp, wind, aqi_part, hours_limit, max_precip_prob
+            "{}: {:.1}°C, wind {:.0} km/h, {}, max. chance of precipitation within {}h: {:.0}%.{}",
+            report.location.name, temp, wind, aqi_part, hours_limit, max_precip_prob, ice_note
         ),
     };
 
@@ -347,6 +725,38 @@ fn build_city_data_node(report: &WeatherReport) -> Value {
     })
 }
 
+fn build_snow_card_component(id: &str, base_path: &str) -> Value {
+    json!({
+        "id": id,
+        "component": "SnowConditionsCard",
+        "language": { "@path": "/prefs/language" },
+        "locationName": { "@path": format!("{base_path}/locationName") },
+        "snowDepthCm": { "@path": format!("{base_path}/snowDepthCm") },
+        "snowfall24hCm": { "@path": format!("{base_path}/snowfall24hCm") },
+        "snowfall7dCm": { "@path": format!("{base_path}/snowfall7dCm") },
+        "freezingLevelM": { "@path": format!("{base_path}/freezingLevelM") },
+        "elevationM": { "@path": format!("{base_path}/elevationM") },
+        "windGustsKmh": { "@path": format!("{base_path}/windGustsKmh") },
+        "visibilityKm": { "@path": format!("{base_path}/visibilityKm") },
+        "slopeRating": { "@path": format!("{base_path}/slopeRating") },
+        "slopeTone": { "@path": format!("{base_path}/slopeTone") },
+        "liftStatus": { "@path": format!("{base_path}/liftStatus") },
+        "liftTone": { "@path": format!("{base_path}/liftTone") },
+    })
+}
+
+fn build_video_card_component(id: &str, base_path: &str) -> Value {
+    json!({
+        "id": id,
+        "component": "SkiResortVideoCard",
+        "language": { "@path": "/prefs/language" },
+        "videoId": { "@path": format!("{base_path}/videoId") },
+        "resortName": { "@path": format!("{base_path}/resortName") },
+        "title": { "@path": format!("{base_path}/title") },
+        "badgeLabel": { "@path": format!("{base_path}/badgeLabel") },
+    })
+}
+
 /// Composes an A2UI 1.0 surface tailored to the user's intent for a single location.
 pub fn compose_single_city_a2ui(
     report: &WeatherReport,
@@ -355,9 +765,24 @@ pub fn compose_single_city_a2ui(
     hours_limit: Option<u32>,
     language: Language,
 ) -> Vec<Value> {
+    compose_single_city_a2ui_with_video(report, intent, activity, hours_limit, language, None)
+}
+
+/// Like [`compose_single_city_a2ui`], with an optional explicit YouTube URL or 11-char video ID.
+pub fn compose_single_city_a2ui_with_video(
+    report: &WeatherReport,
+    intent: WeatherIntent,
+    activity: ActivityKind,
+    hours_limit: Option<u32>,
+    language: Language,
+    explicit_youtube: Option<&str>,
+) -> Vec<Value> {
     let aqi_data = build_aqi_data(report, language);
+    let snow_data = build_snow_data(report, activity.is_winter_sport(), language);
+    let video_data = resolve_ski_resort_video(report, explicit_youtube, language);
     let effective_hours = hours_limit
         .unwrap_or(match intent {
+            WeatherIntent::Activity if activity.is_winter_sport() => 12,
             WeatherIntent::Activity => 3,
             WeatherIntent::Standard | WeatherIntent::Compare => 24,
         })
@@ -402,6 +827,16 @@ pub fn compose_single_city_a2ui(
                 }
             }));
 
+            if snow_data.is_some() {
+                children.push("snow_conditions".to_string());
+                components.push(build_snow_card_component("snow_conditions", "/snow"));
+            }
+
+            if video_data.is_some() {
+                children.push("ski_video".to_string());
+                components.push(build_video_card_component("ski_video", "/video"));
+            }
+
             if aqi_data.is_some() {
                 children.push("air_quality_gauge".to_string());
                 components.push(json!({
@@ -422,7 +857,11 @@ pub fn compose_single_city_a2ui(
             components.push(json!({
                 "id": "hourly_chart",
                 "component": "HourlyForecastChart",
-                "title": language.pick("Okno pogodowe na trening", "Workout weather window"),
+                "title": if activity.is_winter_sport() {
+                    language.pick("Warunki godzinowe na stoku", "Hourly slope forecast")
+                } else {
+                    language.pick("Okno pogodowe na trening", "Workout weather window")
+                },
                 "hoursLimit": { "@path": "/prefs/hoursLimit" },
                 "unit": { "@path": "/prefs/unit" },
                 "language": { "@path": "/prefs/language" },
@@ -442,6 +881,16 @@ pub fn compose_single_city_a2ui(
         WeatherIntent::Standard | WeatherIntent::Compare => {
             children.push("current_card".to_string());
             components.push(build_current_card_component("current_card", "", true));
+
+            if snow_data.is_some() {
+                children.push("snow_conditions".to_string());
+                components.push(build_snow_card_component("snow_conditions", "/snow"));
+            }
+
+            if video_data.is_some() && (snow_data.is_some() || explicit_youtube.is_some()) {
+                children.push("ski_video".to_string());
+                components.push(build_video_card_component("ski_video", "/video"));
+            }
 
             if aqi_data.is_some() {
                 children.push("air_quality_gauge".to_string());
@@ -509,6 +958,8 @@ pub fn compose_single_city_a2ui(
         "current": report.current,
         "hourly": report.hourly,
         "airQuality": aqi_data.unwrap_or(Value::Null),
+        "snow": snow_data.unwrap_or(Value::Null),
+        "video": video_data.unwrap_or(Value::Null),
         "advice": advice,
     });
 
@@ -626,6 +1077,15 @@ fn build_comparison_row(report: &WeatherReport, timeframe: TimeframeKind) -> Val
         num(&report.current, "wind_speed_10m").unwrap_or(0.0)
     };
     let european_aqi = num(&report.air_quality, "european_aqi");
+    let snow_depth_cm = (num(&report.current, "snow_depth")
+        .or_else(|| first_hourly_num(report, "snow_depth"))
+        .unwrap_or(0.0)
+        * 100.0)
+        .max(0.0);
+    let snowfall_sum_cm: f64 = indices
+        .iter()
+        .filter_map(|&i| daily.get("snowfall_sum")?.get(i)?.as_f64())
+        .sum();
 
     json!({
         "id": slugify(&report.location.name),
@@ -637,6 +1097,8 @@ fn build_comparison_row(report: &WeatherReport, timeframe: TimeframeKind) -> Val
         "tempMinC": temp_min_c,
         "tempMaxC": temp_max_c,
         "precipitationSumMm": precip_sum,
+        "snowDepthCm": (snow_depth_cm * 10.0).round() / 10.0,
+        "snowfallSumCm": (snowfall_sum_cm * 10.0).round() / 10.0,
         "windMaxKmh": wind_max_kmh,
         "europeanAqi": european_aqi,
     })
@@ -648,11 +1110,28 @@ pub fn compose_comparison_a2ui(
     timeframe: TimeframeKind,
     language: Language,
 ) -> Vec<Value> {
+    compose_comparison_a2ui_with_video(reports, timeframe, language, None)
+}
+
+/// Like [`compose_comparison_a2ui`], with an optional explicit YouTube URL or 11-char video ID.
+pub fn compose_comparison_a2ui_with_video(
+    reports: &[WeatherReport],
+    timeframe: TimeframeKind,
+    language: Language,
+    explicit_youtube: Option<&str>,
+) -> Vec<Value> {
     let rows: Vec<Value> = reports
         .iter()
         .map(|r| build_comparison_row(r, timeframe))
         .collect();
     let city_nodes: Vec<Value> = reports.iter().map(build_city_data_node).collect();
+    let any_snow = reports
+        .iter()
+        .any(|r| build_snow_data(r, false, language).is_some());
+    let any_video = explicit_youtube.is_some()
+        || reports
+            .iter()
+            .any(|r| resolve_ski_resort_video(r, None, language).is_some());
 
     let mut children = vec!["comparison_table".to_string()];
     let mut components = vec![json!({
@@ -691,6 +1170,19 @@ pub fn compose_comparison_a2ui(
         ));
     }
 
+    if any_snow {
+        children.push("focused_snow".to_string());
+        components.push(build_snow_card_component("focused_snow", "/focused/snow"));
+    }
+
+    if any_video {
+        children.push("focused_video".to_string());
+        components.push(build_video_card_component(
+            "focused_video",
+            "/focused/video",
+        ));
+    }
+
     children.push("focused_hourly".to_string());
     components.push(json!({
         "id": "focused_hourly",
@@ -721,6 +1213,12 @@ pub fn compose_comparison_a2ui(
     all_components.extend(components);
 
     let first = reports.first();
+    let first_snow = first
+        .and_then(|r| build_snow_data(r, any_snow, language))
+        .unwrap_or_else(|| json!({}));
+    let first_video = first
+        .and_then(|r| resolve_ski_resort_video(r, explicit_youtube, language))
+        .unwrap_or_else(|| json!({ "videoId": "" }));
     let data_model = json!({
         "prefs": {
             "unit": "C",
@@ -737,6 +1235,8 @@ pub fn compose_comparison_a2ui(
                 .map(|r| hourly_details_title(&r.location.name, language))
                 .unwrap_or_else(|| hourly_details_label(language).to_string()),
             "hourly": first.map(|r| r.hourly.clone()).unwrap_or_else(|| json!({})),
+            "snow": first_snow,
+            "video": first_video,
         },
     });
 
@@ -822,6 +1322,17 @@ pub fn build_refresh_delta_messages(
         }));
     }
 
+    if let Some(snow) = build_snow_data(report, activity.is_winter_sport(), language) {
+        messages.push(json!({
+            "version": A2UI_VERSION,
+            "updateDataModel": {
+                "surfaceId": surface_id,
+                "path": "/snow",
+                "value": snow,
+            }
+        }));
+    }
+
     messages.push(json!({
         "version": A2UI_VERSION,
         "updateDataModel": {
@@ -849,6 +1360,9 @@ pub fn build_focus_city_delta_messages(
     report: &WeatherReport,
     language: Language,
 ) -> Vec<Value> {
+    let snow = build_snow_data(report, true, language).unwrap_or_else(|| json!({}));
+    let video = resolve_ski_resort_video(report, None, language)
+        .unwrap_or_else(|| json!({ "videoId": "" }));
     vec![
         json!({
             "version": A2UI_VERSION,
@@ -866,6 +1380,8 @@ pub fn build_focus_city_delta_messages(
                 "value": {
                     "chartTitle": hourly_details_title(&report.location.name, language),
                     "hourly": report.hourly,
+                    "snow": snow,
+                    "video": video,
                 },
             }
         }),
@@ -896,6 +1412,7 @@ mod tests {
                 longitude: 21.0122,
                 timezone: Some("Europe/Warsaw".to_string()),
             },
+            elevation: Some(110.0),
             current: json!({
                 "temperature_2m": 15.0,
                 "apparent_temperature": 14.2,
@@ -1257,5 +1774,101 @@ mod tests {
             focus_pl[1]["updateDataModel"]["value"]["chartTitle"],
             "Szczegóły godzinowe: London"
         );
+    }
+
+    #[test]
+    fn skiing_activity_renders_localized_snow_conditions_and_youtube_video() {
+        let mut report = sample_report("Zakopane", Some(18.0));
+        report.location.latitude = 49.2992;
+        report.location.longitude = 19.9496;
+        report.elevation = Some(1987.0);
+        report.current["temperature_2m"] = json!(-6.4);
+        report.current["snow_depth"] = json!(0.65);
+        report.current["snowfall"] = json!(2.0);
+        report.current["wind_gusts_10m"] = json!(28.0);
+        report.hourly["snowfall"] = json!([4.0, 3.5, 2.5]);
+        report.hourly["freezing_level_height"] = json!([1150.0, 1120.0, 1100.0]);
+        report.hourly["visibility"] = json!([15000.0, 12000.0, 12000.0]);
+
+        let pl = compose_single_city_a2ui(
+            &report,
+            WeatherIntent::Activity,
+            ActivityKind::Skiing,
+            None,
+            Language::Pl,
+        );
+        let cs_pl = &pl[0]["createSurface"];
+        let types: Vec<&str> = cs_pl["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["component"].as_str())
+            .collect();
+        assert_eq!(
+            types,
+            vec![
+                "Column",
+                "ActivityRecommendationBanner",
+                "SnowConditionsCard",
+                "SkiResortVideoCard",
+                "AirQualityGauge",
+                "HourlyForecastChart"
+            ]
+        );
+        assert_eq!(cs_pl["dataModel"]["snow"]["snowDepthCm"], json!(65.0));
+        assert_eq!(cs_pl["dataModel"]["video"]["videoId"], json!("JcggkAPPwhc"));
+        assert_eq!(
+            cs_pl["dataModel"]["advice"]["verdict"],
+            json!("recommended")
+        );
+        assert_eq!(
+            cs_pl["dataModel"]["snow"]["slopeRating"],
+            json!("Świetna baza śnieżna")
+        );
+
+        let en = compose_single_city_a2ui(
+            &report,
+            WeatherIntent::Activity,
+            ActivityKind::Skiing,
+            None,
+            Language::En,
+        );
+        let cs_en = &en[0]["createSurface"];
+        for c in cs_en["components"].as_array().unwrap().iter().skip(1) {
+            assert_eq!(c["language"]["@path"], "/prefs/language", "{c}");
+        }
+        assert_eq!(
+            cs_en["dataModel"]["advice"]["headline"],
+            json!("Skiing / Snowboarding: great slope conditions")
+        );
+        assert_eq!(
+            cs_en["dataModel"]["snow"]["slopeRating"],
+            json!("Excellent snow base")
+        );
+        assert_eq!(
+            cs_en["dataModel"]["video"]["title"],
+            json!("Kasprowy Wierch — Gąsienicowa & Goryczkowa Slopes")
+        );
+    }
+
+    #[test]
+    fn extract_youtube_id_supports_watch_short_live_and_raw_ids() {
+        assert_eq!(
+            extract_youtube_id("https://www.youtube.com/watch?v=eUosdXtIAww&t=10s").as_deref(),
+            Some("eUosdXtIAww")
+        );
+        assert_eq!(
+            extract_youtube_id("https://youtu.be/JcggkAPPwhc?si=abc").as_deref(),
+            Some("JcggkAPPwhc")
+        );
+        assert_eq!(
+            extract_youtube_id("https://www.youtube.com/live/FN7r6WsEm1g").as_deref(),
+            Some("FN7r6WsEm1g")
+        );
+        assert_eq!(
+            extract_youtube_id("VZ-nf7LUMVQ").as_deref(),
+            Some("VZ-nf7LUMVQ")
+        );
+        assert_eq!(extract_youtube_id("https://evil.example/xss"), None);
     }
 }

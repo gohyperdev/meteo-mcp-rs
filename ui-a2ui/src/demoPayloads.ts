@@ -3,9 +3,289 @@ import { WEATHER_CATALOG_ID } from './catalog/schemas';
 
 const BASIC_CATALOG_ID = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 
-export type DemoScenarioKey = 'warsaw-running' | 'weekend-compare' | 'tokyo-standard';
+export type DemoScenarioKey =
+  | 'kasprowy-ski'
+  | 'ski-compare'
+  | 'warsaw-running'
+  | 'weekend-compare'
+  | 'tokyo-standard';
 
 export const DEMO_SCENARIOS: Record<DemoScenarioKey, { label: string; messages: ProcessableMessage[] }> = {
+  'kasprowy-ski': {
+    label: 'Narty · Kasprowy',
+    messages: [
+      {
+        version: '1.0',
+        createSurface: {
+          surfaceId: 'activity-kasprowy',
+          catalogId: WEATHER_CATALOG_ID,
+          components: [
+            {
+              id: 'root',
+              component: 'Column',
+              '@catalogId': BASIC_CATALOG_ID,
+              children: ['ski_banner', 'kasprowy_snow', 'kasprowy_video', 'kasprowy_hourly'],
+            },
+            {
+              id: 'ski_banner',
+              component: 'ActivityRecommendationBanner',
+              language: { '@path': '/prefs/language' },
+              activity: 'Narty / Snowboard · Kasprowy Wierch',
+              verdict: 'recommended',
+              headline: { '@path': '/advice/headline' },
+              summary: { '@path': '/advice/summary' },
+              unit: { '@path': '/prefs/unit' },
+              secondaryActionLabel: 'Przełącz °C / °F',
+              secondaryAction: {
+                functionCall: {
+                  '@call': 'switchUnit',
+                  args: { currentUnit: { '@path': '/prefs/unit' } },
+                },
+              },
+            },
+            {
+              id: 'kasprowy_snow',
+              component: 'SnowConditionsCard',
+              language: { '@path': '/prefs/language' },
+              locationName: { '@path': '/snow/locationName' },
+              snowDepthCm: { '@path': '/snow/snowDepthCm' },
+              snowfall24hCm: { '@path': '/snow/snowfall24hCm' },
+              snowfall7dCm: { '@path': '/snow/snowfall7dCm' },
+              freezingLevelM: { '@path': '/snow/freezingLevelM' },
+              elevationM: { '@path': '/snow/elevationM' },
+              windGustsKmh: { '@path': '/snow/windGustsKmh' },
+              visibilityKm: { '@path': '/snow/visibilityKm' },
+              slopeRating: { '@path': '/snow/slopeRating' },
+              slopeTone: { '@path': '/snow/slopeTone' },
+              liftStatus: { '@path': '/snow/liftStatus' },
+              liftTone: { '@path': '/snow/liftTone' },
+            },
+            {
+              id: 'kasprowy_video',
+              component: 'SkiResortVideoCard',
+              language: { '@path': '/prefs/language' },
+              videoId: { '@path': '/video/videoId' },
+              resortName: { '@path': '/video/resortName' },
+              title: { '@path': '/video/title' },
+              badgeLabel: { '@path': '/video/badgeLabel' },
+            },
+            {
+              id: 'kasprowy_hourly',
+              component: 'HourlyForecastChart',
+              language: { '@path': '/prefs/language' },
+              title: 'Warunki godzinowe na stoku',
+              hoursLimit: { '@path': '/prefs/hoursLimit' },
+              unit: { '@path': '/prefs/unit' },
+              series: { '@path': '/hourly' },
+              allowRangeSwitch: true,
+              onRangeChange: {
+                functionCall: {
+                  '@call': 'setForecastHours',
+                  args: { hoursLimit: { '@path': '/prefs/hoursLimit' } },
+                },
+              },
+            },
+          ],
+          dataModel: {
+            prefs: { unit: 'C', hoursLimit: 12, activity: 'skiing', language: 'pl' },
+            advice: {
+              headline: 'Narty / Snowboard: świetne warunki na stok',
+              summary:
+                'Kasprowy Wierch: -8.8°C, pokrywa śnieżna 68 cm (świeży opad 24h: +11.5 cm), porywy wiatru 24 km/h — koleje pracują bez zakłóceń.',
+            },
+            snow: {
+              locationName: 'Kasprowy Wierch',
+              snowDepthCm: 68,
+              snowfall24hCm: 11.5,
+              snowfall7dCm: 29.0,
+              freezingLevelM: 1050,
+              elevationM: 1987,
+              windGustsKmh: 24,
+              visibilityKm: 14.5,
+              slopeRating: 'Świetna baza śnieżna',
+              slopeTone: 'good',
+              liftStatus: 'Wyciągi bezpieczne',
+              liftTone: 'good',
+            },
+            video: {
+              videoId: 'JcggkAPPwhc',
+              resortName: 'PKL Kasprowy Wierch',
+              title: 'Kasprowy Wierch — Dolina Gąsienicowa & Goryczkowa',
+              badgeLabel: 'Ośrodek narciarski · YouTube',
+            },
+            hourly: {
+              time: [
+                '2026-12-06T08:00',
+                '2026-12-06T09:00',
+                '2026-12-06T10:00',
+                '2026-12-06T11:00',
+                '2026-12-06T12:00',
+                '2026-12-06T13:00',
+                '2026-12-06T14:00',
+                '2026-12-06T15:00',
+                '2026-12-06T16:00',
+                '2026-12-06T17:00',
+                '2026-12-06T18:00',
+                '2026-12-06T19:00',
+              ],
+              temperature_2m: [-9.4, -8.9, -8.2, -7.5, -7.1, -7.4, -8.0, -8.8, -9.5, -10.1, -10.6, -11.0],
+              precipitation_probability: [15, 10, 10, 5, 5, 10, 15, 20, 20, 15, 10, 10],
+              weather_code: [71, 2, 1, 1, 1, 2, 2, 71, 71, 2, 1, 1],
+            },
+          },
+        },
+      },
+    ],
+  },
+
+  'ski-compare': {
+    label: 'Kurorty · 3 stoki',
+    messages: [
+      {
+        version: '1.0',
+        createSurface: {
+          surfaceId: 'ski-resorts-comparison',
+          catalogId: WEATHER_CATALOG_ID,
+          components: [
+            {
+              id: 'root',
+              component: 'Column',
+              '@catalogId': BASIC_CATALOG_ID,
+              children: ['resorts_table', 'focused_resort_snow', 'focused_resort_video'],
+            },
+            {
+              id: 'resorts_table',
+              component: 'MultiCityComparisonTable',
+              language: { '@path': '/prefs/language' },
+              title: 'Porównanie ośrodków narciarskich',
+              timeframeLabel: 'Białka Tatrzańska · Szczyrk · Zieleniec',
+              unit: { '@path': '/prefs/unit' },
+              rows: { '@path': '/comparisonRows' },
+              selectedCityId: { '@path': '/prefs/selectedCity' },
+              onSelectCity: {
+                functionCall: {
+                  '@call': 'focusCity',
+                  args: {
+                    city: { '@path': '/prefs/selectedCity' },
+                    latitude: { '@path': '/prefs/selectedCityLat' },
+                    longitude: { '@path': '/prefs/selectedCityLon' },
+                  },
+                },
+              },
+            },
+            {
+              id: 'focused_resort_snow',
+              component: 'SnowConditionsCard',
+              language: { '@path': '/prefs/language' },
+              locationName: { '@path': '/focused/snow/locationName' },
+              snowDepthCm: { '@path': '/focused/snow/snowDepthCm' },
+              snowfall24hCm: { '@path': '/focused/snow/snowfall24hCm' },
+              snowfall7dCm: { '@path': '/focused/snow/snowfall7dCm' },
+              windGustsKmh: { '@path': '/focused/snow/windGustsKmh' },
+              slopeRating: { '@path': '/focused/snow/slopeRating' },
+              slopeTone: { '@path': '/focused/snow/slopeTone' },
+              liftStatus: { '@path': '/focused/snow/liftStatus' },
+              liftTone: { '@path': '/focused/snow/liftTone' },
+            },
+            {
+              id: 'focused_resort_video',
+              component: 'SkiResortVideoCard',
+              language: { '@path': '/prefs/language' },
+              videoId: { '@path': '/focused/video/videoId' },
+              resortName: { '@path': '/focused/video/resortName' },
+              title: { '@path': '/focused/video/title' },
+              badgeLabel: { '@path': '/focused/video/badgeLabel' },
+            },
+          ],
+          dataModel: {
+            prefs: {
+              unit: 'C',
+              language: 'pl',
+              selectedCity: 'Białka Tatrzańska',
+              selectedCityLat: 49.389,
+              selectedCityLon: 20.105,
+            },
+            comparisonRows: [
+              {
+                id: 'bialka-tatrzanska',
+                city: 'Białka Tatrzańska',
+                country: 'Kotelnica',
+                latitude: 49.389,
+                longitude: 20.105,
+                weatherCode: 71,
+                tempMinC: -7.2,
+                tempMaxC: -2.4,
+                precipitationSumMm: 4.8,
+                snowDepthCm: 55,
+                snowfallSumCm: 9.5,
+                windMaxKmh: 19.0,
+                europeanAqi: 18,
+                videoId: 'eUosdXtIAww',
+                resortName: 'Kotelnica Białczańska',
+                videoTitle: 'Białka Tatrzańska — Trasa Nartostrada 4K',
+              },
+              {
+                id: 'szczyrk',
+                city: 'Szczyrk',
+                country: 'Beskid Śląski',
+                latitude: 49.7189,
+                longitude: 19.027,
+                weatherCode: 2,
+                tempMinC: -5.8,
+                tempMaxC: -1.1,
+                precipitationSumMm: 2.2,
+                snowDepthCm: 42,
+                snowfallSumCm: 5.0,
+                windMaxKmh: 28.0,
+                europeanAqi: 24,
+                videoId: '5YSeRNvnuWM',
+                resortName: 'Szczyrk Mountain Resort',
+                videoTitle: 'Szczyrk Mountain Resort — Trasy i warunki na stoku',
+              },
+              {
+                id: 'zieleniec',
+                city: 'Zieleniec',
+                country: 'Góry Orlickie',
+                latitude: 50.332,
+                longitude: 16.391,
+                weatherCode: 73,
+                tempMinC: -6.5,
+                tempMaxC: -2.0,
+                precipitationSumMm: 6.4,
+                snowDepthCm: 62,
+                snowfallSumCm: 12.0,
+                windMaxKmh: 22.5,
+                europeanAqi: 14,
+                videoId: 'FN7r6WsEm1g',
+                resortName: 'Zieleniec Sport Arena',
+                videoTitle: 'Zieleniec Sport Arena — Podgląd ze stoku',
+              },
+            ],
+            focused: {
+              snow: {
+                locationName: 'Białka Tatrzańska',
+                snowDepthCm: 55,
+                snowfall24hCm: 9.5,
+                snowfall7dCm: 21.0,
+                windGustsKmh: 19.0,
+                slopeRating: 'Świetna baza śnieżna',
+                slopeTone: 'good',
+                liftStatus: 'Wyciągi bezpieczne',
+                liftTone: 'good',
+              },
+              video: {
+                videoId: 'eUosdXtIAww',
+                resortName: 'Kotelnica Białczańska',
+                title: 'Białka Tatrzańska — Trasa Nartostrada 4K',
+                badgeLabel: 'Ośrodek narciarski · YouTube',
+              },
+            },
+          },
+        },
+      },
+    ],
+  },
+
   'warsaw-running': {
     label: 'Bieganie · Warszawa',
     messages: [
