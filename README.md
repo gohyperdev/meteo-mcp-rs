@@ -32,18 +32,32 @@ Ask Claude (or any MCP Apps–capable host) for the weather and get an interacti
 ## Architecture
 
 ```text
-┌──────────────────────────────┐        stdio (JSON-RPC)        ┌──────────────────────────────┐
-│   MCP Host (Claude / IDE)    │ ◄────────────────────────────► │       meteo-mcp-rs           │
-│                              │                                │                              │
-│  ┌────────────────────────┐  │  tools/call + structuredData   │  • OpenMeteoClient (reqwest) │
-│  │  ui://meteo/dashboard  │  │ ◄────────────────────────────► │  • MeteoServer (rmcp 3.10)   │
-│  │  (Sandboxed Iframe)    │  │  resources/read (MCP App HTML) │  • Embedded ui/dashboard.html│
-│  └────────────────────────┘  │                                └──────────────┬───────────────┘
-└──────────────────────────────┘                                               │ HTTPS (rustls)
-                                                                               ▼
-                                                                    Open-Meteo Public APIs
-                                                             (Geocoding / Forecast / Air Quality)
+┌────────────────────────────────┐       stdio (JSON-RPC)       ┌────────────────────────────────────┐
+│    MCP Host (Claude / IDE)     │ ◄──────────────────────────► │            meteo-mcp-rs            │
+│                                │                              │                                    │
+│  ┌──────────────────────────┐  │  tools/call + structuredData │  • OpenMeteoClient (reqwest)       │
+│  │  ui://meteo/a2ui-host    │  │ ◄──────────────────────────► │  • A2UI 1.0 Composer (src/a2ui.rs) │
+│  │  (React 19 + A2UI 1.0)   │  │  createSurface /             │  • MeteoServer (rmcp 3.10)         │
+│  ├──────────────────────────┤  │  updateDataModel deltas      │  • Embedded ui-a2ui/dist/index.html│
+│  │  ui://meteo/dashboard    │  │  resources/read (MCP App)    │  • Embedded ui/dashboard.html      │
+│  │  (Classic Dashboard UI)  │  │                              └─────────────────┬──────────────────┘
+│  └──────────────────────────┘  │                                                │ HTTPS (rustls)
+└────────────────────────────────┘                                                ▼
+                                                                       Open-Meteo Public APIs
+                                                                (Geocoding / Forecast / Air Quality)
 ```
+
+## A2UI 1.0 Generative Intents & Weather Catalog
+
+`get_adaptive_weather` dynamically composes an **A2UI 1.0** component tree (`createSurface`) from the reusable weather catalog (`https://meteo-a2ui.dev/catalogs/weather/v1_0/catalog.json`) based on user intent:
+
+| Intent | Example Prompt | Composed A2UI Surface |
+| --- | --- | --- |
+| `activity` (`running` / `cycling` / `walking`) | *"Can I go for a run in Warsaw right now?"* | `ActivityRecommendationBanner` + `AirQualityGauge` + focused `3h` `HourlyForecastChart` |
+| `compare` (`now` / `today` / `weekend`, 2–6 cities) | *"Compare weekend weather in Gdańsk, Kraków, and Zakopane"* | `MultiCityComparisonTable` + per-city `CurrentWeatherCard`s + interactive `HourlyForecastChart` |
+| `standard` | *"Show adaptive weather for Tokyo"* | `CurrentWeatherCard` + `AirQualityGauge` (when available) + `24h` `HourlyForecastChart` |
+
+Interactive UI controls (clicking a city row, switching `3h / 12h / 24h` forecast horizon, refreshing telemetry, or toggling `°C / °F`) invoke `callAgentFunction` → handled directly by the app-only `a2ui_weather_action` tool via lightweight `updateDataModel` JSON Pointer deltas without extra LLM round-trips.
 
 ## Quick Start
 
@@ -157,7 +171,13 @@ npx @modelcontextprotocol/inspector ./target/release/meteo-mcp-rs
 ## Development
 
 ```bash
-# Check formatting
+# Rebuild the embedded single-file A2UI 1.0 host (only needed when editing ui-a2ui/)
+(cd ui-a2ui && npm ci && npm run build)
+
+# Or run the A2UI host in standalone browser preview mode with demo scenarios
+(cd ui-a2ui && npm run dev)
+
+# Check Rust formatting
 cargo fmt --all -- --check
 
 # Lint
