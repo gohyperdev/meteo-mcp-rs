@@ -3,7 +3,7 @@
   "name": "io.github.gohyperdev/meteo-mcp-rs",
   "title": "Meteo",
   "description": "Rust-native Open-Meteo MCP server with an interactive MCP App weather & air quality dashboard",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "websiteUrl": "https://github.com/gohyperdev/meteo-mcp-rs",
   "repository": {
     "url": "https://github.com/gohyperdev/meteo-mcp-rs",
@@ -13,7 +13,7 @@
     {
       "registryType": "cargo",
       "identifier": "meteo-mcp-rs",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "transport": {
         "type": "stdio"
       }
