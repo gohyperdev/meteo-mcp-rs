@@ -2,22 +2,17 @@ import type { CSSProperties } from 'react';
 import { createComponentImplementation } from '@a2ui/react';
 import { AirQualityGaugeApi } from '../schemas';
 import { aqiTone } from '../utils';
-
-const ACTIVITY_LABELS: Record<string, string> = {
-  running: 'Bieganie',
-  cycling: 'Rower',
-  walking: 'Spacer',
-  general: 'Aktywność na zewnątrz',
-};
+import { strings } from '../i18n';
 
 export const AirQualityGaugeImpl = createComponentImplementation(
   AirQualityGaugeApi,
   ({ props }) => {
     const aqi = Math.max(0, Math.round(props.europeanAqi));
     const pct = Math.min(100, Math.max(4, Math.round((aqi / 100) * 100)));
-    const tone = aqiTone(aqi);
+    const t = strings(props.language);
+    const tone = aqiTone(aqi, props.language);
     const contextLabel = props.activityContext
-      ? ACTIVITY_LABELS[props.activityContext] ?? props.activityContext
+      ? t.activity[props.activityContext] ?? props.activityContext
       : undefined;
 
     const ringStyle = {
@@ -29,7 +24,7 @@ export const AirQualityGaugeImpl = createComponentImplementation(
       <article className="meteo-card">
         <header className="card-header">
           <div>
-            <span className="section-label">Jakość powietrza (EU AQI)</span>
+            <span className="section-label">{t.airQualityLabel}</span>
             {props.locationName ? (
               <h3 className="card-title">{props.locationName}</h3>
             ) : null}
@@ -47,7 +42,7 @@ export const AirQualityGaugeImpl = createComponentImplementation(
               max={100}
               style={ringStyle}
               aria-label={`EU AQI ${aqi}`}
-              aria-valuetext={`EU AQI ${aqi}, ocena: ${props.outdoorRating || tone.defaultLabel}`}
+              aria-valuetext={`EU AQI ${aqi}, ${t.rating}: ${props.outdoorRating || tone.defaultLabel}`}
             />
             <div className="progress-ring-content" aria-hidden="true">
               <span className="aqi-number">{aqi}</span>
@@ -57,7 +52,9 @@ export const AirQualityGaugeImpl = createComponentImplementation(
 
           <div className="aqi-meta">
             {contextLabel ? (
-              <div className="metric-label">Kontekst: {contextLabel}</div>
+              <div className="metric-label">
+                {t.context}: {contextLabel}
+              </div>
             ) : null}
             {props.adviceText ? <p>{props.adviceText}</p> : null}
             <div className="pm-row">

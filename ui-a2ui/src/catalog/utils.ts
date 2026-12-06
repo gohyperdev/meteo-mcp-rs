@@ -1,19 +1,22 @@
+import { strings } from './i18n';
+
 export interface WmoDescription {
   icon: string;
   label: string;
 }
 
-export function wmoInfo(code: number | undefined): WmoDescription {
+export function wmoInfo(code: number | undefined, locale?: unknown): WmoDescription {
   const c = typeof code === 'number' && Number.isFinite(code) ? code : 0;
-  if (c === 0) return { icon: '☀️', label: 'Bezchmurnie' };
-  if (c === 1) return { icon: '🌤️', label: 'Przeważnie pogodnie' };
-  if (c === 2) return { icon: '⛅', label: 'Częściowe zachmurzenie' };
-  if (c === 3) return { icon: '☁️', label: 'Pochmurno' };
-  if (c === 45 || c === 48) return { icon: '🌫️', label: 'Mgła' };
-  if (c >= 51 && c <= 57) return { icon: '🌦️', label: 'Mżawka' };
-  if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) return { icon: '🌧️', label: 'Deszcz' };
-  if ((c >= 71 && c <= 77) || c === 85 || c === 86) return { icon: '❄️', label: 'Śnieg' };
-  if (c >= 95) return { icon: '⛈️', label: 'Burza' };
+  const w = strings(locale).wmo;
+  if (c === 0) return { icon: '☀️', label: w.clear };
+  if (c === 1) return { icon: '🌤️', label: w.mainlyClear };
+  if (c === 2) return { icon: '⛅', label: w.partlyCloudy };
+  if (c === 3) return { icon: '☁️', label: w.overcast };
+  if (c === 45 || c === 48) return { icon: '🌫️', label: w.fog };
+  if (c >= 51 && c <= 57) return { icon: '🌦️', label: w.drizzle };
+  if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) return { icon: '🌧️', label: w.rain };
+  if ((c >= 71 && c <= 77) || c === 85 || c === 86) return { icon: '❄️', label: w.snow };
+  if (c >= 95) return { icon: '⛈️', label: w.thunderstorm };
   return { icon: '🌡️', label: `WMO ${c}` };
 }
 
@@ -33,12 +36,13 @@ export interface AqiTone {
   defaultLabel: string;
 }
 
-export function aqiTone(aqi: number | undefined): AqiTone {
+export function aqiTone(aqi: number | undefined, locale?: unknown): AqiTone {
   const v = typeof aqi === 'number' && Number.isFinite(aqi) ? aqi : 0;
-  if (v <= 20) return { badgeClass: 'good', colorVar: 'var(--good)', defaultLabel: 'Dobra' };
-  if (v <= 40) return { badgeClass: 'fair', colorVar: 'var(--fair)', defaultLabel: 'Umiarkowana' };
-  if (v <= 60) return { badgeClass: 'moderate', colorVar: 'var(--moderate)', defaultLabel: 'Dostateczna' };
-  return { badgeClass: 'poor', colorVar: 'var(--poor)', defaultLabel: 'Zła' };
+  const l = strings(locale).aqi;
+  if (v <= 20) return { badgeClass: 'good', colorVar: 'var(--good)', defaultLabel: l.good };
+  if (v <= 40) return { badgeClass: 'fair', colorVar: 'var(--fair)', defaultLabel: l.fair };
+  if (v <= 60) return { badgeClass: 'moderate', colorVar: 'var(--moderate)', defaultLabel: l.moderate };
+  return { badgeClass: 'poor', colorVar: 'var(--poor)', defaultLabel: l.poor };
 }
 
 export function formatHourLabel(isoTime: string): string {

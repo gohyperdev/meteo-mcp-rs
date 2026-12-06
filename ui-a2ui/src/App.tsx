@@ -10,6 +10,7 @@ import { basicCatalog } from '@a2ui/web_core/catalogs/basic/v1';
 import { createWeatherCatalog } from './catalog/weatherCatalog';
 import { McpAppsBridge, type HostContext, type ToolResultNotification } from './mcp-bridge';
 import { DEMO_SCENARIOS, type DemoScenarioKey } from './demoPayloads';
+import { resolveLocale, strings } from './catalog/i18n';
 
 function extractA2uiMessages(payload: ToolResultNotification): ProcessableMessage[] | undefined {
   const structured = (payload.structuredContent ?? payload._meta?.structuredData) as
@@ -31,6 +32,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [displayMode, setDisplayMode] = useState<'inline' | 'fullscreen'>('inline');
   const [activeDemo, setActiveDemo] = useState<DemoScenarioKey>('warsaw-running');
+  const localeRef = useRef<'pl' | 'en'>('pl');
 
   const applyMessages = useCallback((messages: ProcessableMessage[]) => {
     const processor = processorRef.current;
@@ -50,6 +52,8 @@ export function App() {
     }
 
     const errors = processor.processMessagesWithErrors(messages);
+    const firstSurface = processor.getSurfaces().values().next().value;
+    localeRef.current = resolveLocale(firstSurface?.dataModel.get('/prefs/language'));
     if (errors.length > 0) {
       setErrorMsg(errors[0].error.message);
     } else {
@@ -107,7 +111,8 @@ export function App() {
               });
             }
           } catch (err) {
-            const message = err instanceof Error ? err.message : 'Błąd wywołania narzędzia MCP';
+            const message =
+              err instanceof Error ? err.message : strings(localeRef.current).toolCallError;
             setErrorMsg(message);
             processor.processMessages({
               version: '1.0',
@@ -219,7 +224,7 @@ export function App() {
       onToolResult: (payload) => {
         setIsMcpHost(true);
         if (payload.isError) {
-          const msg = payload.content?.[0]?.text ?? 'Narzędzie MCP zwróciło błąd.';
+          const msg = payload.content?.[0]?.text ?? strings(localeRef.current).toolReturnedError;
           setErrorMsg(msg);
           return;
         }
@@ -260,13 +265,15 @@ export function App() {
     }
   };
 
+  const t = strings(localeRef.current);
+
   return (
     <main className="app-shell">
       <header className="app-topbar">
         <span className="brand-pill">
           <span>A2UI 1.0</span>
           <span>·</span>
-          <span>{isMcpHost ? (busy ? 'Synchronizacja MCP…' : 'MCP App Live') : 'Tryb podglądu'}</span>
+          <span>{isMcpHost ? (busy ? t.syncing : 'MCP App Live') : t.previewMode}</span>
         </span>
 
         <div className="topbar-controls">
@@ -286,7 +293,7 @@ export function App() {
             ))
           ) : (
             <button type="button" className="ui-btn" onClick={() => void handleToggleDisplayMode()}>
-              {displayMode === 'fullscreen' ? 'Widok zwinięty' : 'Pełny ekran'}
+              {displayMode === 'fullscreen' ? t.collapse : t.fullscreen}
             </button>
           )}
         </div>
@@ -297,7 +304,7 @@ export function App() {
       <section className="surface-host" aria-live="polite">
         {surfaces.length === 0 ? (
           <div className="empty-state">
-            Oczekiwanie na kompozycję interfejsu A2UI 1.0 z serwera MCP…
+            {t.waiting}
           </div>
         ) : (
           surfaces.map((surface) => <A2uiSurface key={surface.id} surface={surface} />)

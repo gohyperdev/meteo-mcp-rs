@@ -1,6 +1,7 @@
 import { createComponentImplementation } from '@a2ui/react';
 import { MultiCityComparisonTableApi } from '../schemas';
 import { aqiTone, formatTemp, wmoInfo } from '../utils';
+import { strings } from '../i18n';
 
 export interface CityComparisonRow {
   id: string;
@@ -20,6 +21,7 @@ export const MultiCityComparisonTableImpl = createComponentImplementation(
   MultiCityComparisonTableApi,
   ({ props, context }) => {
     const unit = props.unit === 'F' ? 'F' : 'C';
+    const t = strings(props.language);
     const rows = (Array.isArray(props.rows) ? props.rows : []) as CityComparisonRow[];
     const onSelectCity = typeof props.onSelectCity === 'function' ? props.onSelectCity : undefined;
 
@@ -36,14 +38,14 @@ export const MultiCityComparisonTableImpl = createComponentImplementation(
       <article className="meteo-card">
         <header className="card-header">
           <div>
-            <span className="section-label">Porównanie miast</span>
-            <h3 className="card-title">{props.title || 'Zestawienie warunków pogodowych'}</h3>
+            <span className="section-label">{t.cityComparison}</span>
+            <h3 className="card-title">{props.title || t.comparisonFallbackTitle}</h3>
             {props.timeframeLabel ? (
               <p className="card-subtitle">{props.timeframeLabel}</p>
             ) : null}
           </div>
           {onSelectCity ? (
-            <span className="card-subtitle">Kliknij miasto, aby odświeżyć jego szczegóły</span>
+            <span className="card-subtitle">{t.clickCityHint}</span>
           ) : null}
         </header>
 
@@ -51,20 +53,20 @@ export const MultiCityComparisonTableImpl = createComponentImplementation(
           <table className="comparison-table">
             <thead>
               <tr>
-                <th>Miasto</th>
-                <th>Warunki</th>
-                <th>Temp (min / max)</th>
-                <th>Opady</th>
-                <th>Wiatr</th>
+                <th>{t.colCity}</th>
+                <th>{t.colConditions}</th>
+                <th>{t.colTemp}</th>
+                <th>{t.colPrecip}</th>
+                <th>{t.colWind}</th>
                 <th>EU AQI</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => {
-                const wmo = wmoInfo(row.weatherCode);
+                const wmo = wmoInfo(row.weatherCode, props.language);
                 const isSelected = props.selectedCityId === row.id || props.selectedCityId === row.city;
                 const hasAqi = typeof row.europeanAqi === 'number';
-                const tone = aqiTone(hasAqi ? row.europeanAqi ?? 0 : 0);
+                const tone = aqiTone(hasAqi ? row.europeanAqi ?? 0 : 0, props.language);
                 return (
                   <tr
                     key={row.id || row.city}

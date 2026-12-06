@@ -25,7 +25,7 @@ Ask Claude (or any MCP Apps–capable host) for the weather and get an interacti
 - **Interactive UI-to-Server refreshes & actions**:
   - `get_weather_dashboard` (`visibility: ["model", "app"]`): Geocodes a city name and returns full weather + air quality telemetry.
   - `refresh_by_coords` (`visibility: ["app"]`): App-only hidden tool for instant coordinate-based refreshes and city preset pills without cluttering the LLM's tool list.
-  - `get_adaptive_weather` (`visibility: ["model", "app"]`): Composes intent-driven A2UI 1.0 surfaces (`standard`, outdoor `activity` readiness for running/cycling/walking, or concurrent multi-city `compare`).
+  - `get_adaptive_weather` (`visibility: ["model", "app"]`): Composes intent-driven A2UI 1.0 surfaces (`standard`, outdoor `activity` readiness for running/cycling/walking, or concurrent multi-city `compare`) in Polish (default) or English (`language: "en"`).
   - `a2ui_weather_action` (`visibility: ["app"]`): Handles bidirectional A2UI `callAgentFunction` actions (`refreshWeather`, `focusCity`, `setForecastHours`) and returns `updateDataModel` deltas.
 - **Graceful degradation**: If air quality telemetry is temporarily unavailable, the weather forecast still succeeds.
 
@@ -49,13 +49,33 @@ Ask Claude (or any MCP Apps–capable host) for the weather and get an interacti
 
 ## A2UI 1.0 Generative Intents & Weather Catalog
 
-`get_adaptive_weather` dynamically composes an **A2UI 1.0** component tree (`createSurface`) from the reusable weather catalog (`https://meteo-a2ui.dev/catalogs/weather/v1_0/catalog.json`) based on user intent:
+`get_adaptive_weather` dynamically composes an **A2UI 1.0** component tree (`createSurface`) from the reusable weather catalog based on user intent.
+
+> **Note:** the catalog ID `https://meteo-a2ui.dev/catalogs/weather/v1_0/catalog.json` is an **identifier**, not a fetchable URL. A2UI uses URI-shaped catalog IDs to match components between the server and the renderer; the catalog itself ships embedded in the `ui://meteo/a2ui-host` bundle, so nothing is downloaded at runtime.
 
 | Intent | Example Prompt | Composed A2UI Surface |
 | --- | --- | --- |
 | `activity` (`running` / `cycling` / `walking`) | *"Can I go for a run in Warsaw right now?"* | `ActivityRecommendationBanner` + `AirQualityGauge` + focused `3h` `HourlyForecastChart` |
 | `compare` (`now` / `today` / `weekend`, 2–6 cities) | *"Compare weekend weather in Gdańsk, Kraków, and Zakopane"* | `MultiCityComparisonTable` + per-city `CurrentWeatherCard`s + interactive `HourlyForecastChart` |
 | `standard` | *"Show adaptive weather for Tokyo"* | `CurrentWeatherCard` + `AirQualityGauge` (when available) + `24h` `HourlyForecastChart` |
+
+### Language
+
+Pass `language` to choose the UI language: `"pl"` (default, unchanged behaviour) or `"en"`. It applies consistently to geocoded place and country names, all server-composed text (activity verdicts, summaries, air-quality ratings and advice, chart and table titles), and the catalog component labels in the A2UI host. The value is stored in the surface data model at `/prefs/language` and sent back with every interactive action, so refreshes, city focus, and forecast-horizon changes stay in the same language. Locale aliases such as `en-US` / `pl-PL` are accepted.
+
+```json
+{
+  "name": "get_adaptive_weather",
+  "arguments": {
+    "city": "London",
+    "intent": "activity",
+    "activity": "running",
+    "language": "en"
+  }
+}
+```
+
+This renders e.g. *"Running · London"* with the headline *"Running: good conditions to head out"*, an English air-quality rating (*Good / Fair / Moderate / Poor*), and English labels (*Refresh data*, *Feels like*, *Hourly forecast*). Omit `language` (or pass `"pl"`) for the Polish UI (*"Bieganie · Londyn"*).
 
 Interactive UI controls (clicking a city row, switching `3h / 12h / 24h` forecast horizon, refreshing telemetry, or toggling `°C / °F`) invoke `callAgentFunction` → handled directly by the app-only `a2ui_weather_action` tool via lightweight `updateDataModel` JSON Pointer deltas without extra LLM round-trips.
 
@@ -79,11 +99,14 @@ Grab the latest archive for your platform from [GitHub Releases](https://github.
 | Linux | `arm64` (`aarch64`) | `meteo-mcp-rs-<version>-aarch64-unknown-linux-gnu.tar.gz` |
 | Windows | `x86_64` | `meteo-mcp-rs-<version>-x86_64-pc-windows-msvc.zip` |
 
-Example install on macOS / Linux (replace `<version>` & `<target>`):
+Example install of the latest release on macOS / Linux (set `TARGET` to your platform from the table above):
 
 ```bash
-curl -fsSL "https://github.com/gohyperdev/meteo-mcp-rs/releases/latest/download/meteo-mcp-rs-v0.1.1-aarch64-apple-darwin.tar.gz" | tar -xz
-sudo mv meteo-mcp-rs-v0.1.1-aarch64-apple-darwin/meteo-mcp-rs /usr/local/bin/
+TARGET=aarch64-apple-darwin
+# Resolve the latest release tag (e.g. v0.2.0), since archive names include the version
+VERSION=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/gohyperdev/meteo-mcp-rs/releases/latest | sed 's#.*/tag/##')
+curl -fsSL "https://github.com/gohyperdev/meteo-mcp-rs/releases/download/${VERSION}/meteo-mcp-rs-${VERSION}-${TARGET}.tar.gz" | tar -xz
+sudo mv "meteo-mcp-rs-${VERSION}-${TARGET}/meteo-mcp-rs" /usr/local/bin/
 ```
 
 On macOS, if Gatekeeper blocks an unsigned downloaded binary:
@@ -156,10 +179,10 @@ npx @modelcontextprotocol/inspector ./target/release/meteo-mcp-rs
 
 | Tool | Visibility | Arguments | Description |
 | --- | --- | --- | --- |
-| `get_weather_dashboard` | `["model", "app"]` | `city: string` | Geocodes a city and returns current weather, 24h hourly, 7-day forecast, and EU AQI telemetry. |
+| `get_weather_dashboard` | `["model", "app"]` | `city: string`, `language?: "pl" \| "en"` | Geocodes a city and returns current weather, 24h hourly, 7-day forecast, and EU AQI telemetry. `language` controls geocoded place names (default `pl`). |
 | `refresh_by_coords` | `["app"]` | `name: string`, `latitude: number`, `longitude: number` | App-only tool used by the interactive UI to refresh or switch preset cities without geocoding. |
-| `get_adaptive_weather` | `["model", "app"]` | `city?: string`, `cities?: string[]`, `intent?: "standard" \| "activity" \| "compare"`, `activity?: "running" \| "cycling" \| "walking"`, `hours?: number`, `timeframe?: "now" \| "today" \| "weekend"` | Composes an intent-driven A2UI 1.0 generative weather surface (activity readiness, multi-city comparison for up to 6 cities, or tailored forecast). |
-| `a2ui_weather_action` | `["app"]` | `surfaceId: string`, `functionCallId: string`, `call: string`, `args?: object` | App-only bidirectional A2UI action handler returning `updateDataModel` and `agentFunctionResponse` deltas. |
+| `get_adaptive_weather` | `["model", "app"]` | `city?: string`, `cities?: string[]`, `intent?: "standard" \| "activity" \| "compare"`, `activity?: "running" \| "cycling" \| "walking"`, `hours?: number`, `timeframe?: "now" \| "today" \| "weekend"`, `language?: "pl" \| "en"` | Composes an intent-driven A2UI 1.0 generative weather surface (activity readiness, multi-city comparison for up to 6 cities, or tailored forecast). `language` (default `pl`) localizes place names, server-composed text, and UI labels. |
+| `a2ui_weather_action` | `["app"]` | `surfaceId: string`, `functionCallId: string`, `call: string`, `args?: object` | App-only bidirectional A2UI action handler returning `updateDataModel` and `agentFunctionResponse` deltas. `args.language` (bound to `/prefs/language`) keeps refreshes in the surface's language. |
 
 ### Resources
 

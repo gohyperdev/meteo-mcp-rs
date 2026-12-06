@@ -12,6 +12,8 @@ export const WEATHER_CATALOG_ID = 'https://meteo-a2ui.dev/catalogs/weather/v1_0/
 export const CurrentWeatherCardApi = {
   name: 'CurrentWeatherCard',
   schema: z.object({
+    /** UI language (`pl` default, or `en`), typically bound to `/prefs/language`. */
+    language: DynamicStringSchema.optional(),
     city: DynamicStringSchema,
     country: DynamicStringSchema.optional(),
     coordinatesLabel: DynamicStringSchema.optional(),
@@ -31,6 +33,8 @@ export const CurrentWeatherCardApi = {
 export const AirQualityGaugeApi = {
   name: 'AirQualityGauge',
   schema: z.object({
+    /** UI language (`pl` default, or `en`), typically bound to `/prefs/language`. */
+    language: DynamicStringSchema.optional(),
     locationName: DynamicStringSchema.optional(),
     europeanAqi: DynamicNumberSchema,
     pm25: DynamicNumberSchema.optional(),
@@ -44,6 +48,8 @@ export const AirQualityGaugeApi = {
 export const HourlyForecastChartApi = {
   name: 'HourlyForecastChart',
   schema: z.object({
+    /** UI language (`pl` default, or `en`), typically bound to `/prefs/language`. */
+    language: DynamicStringSchema.optional(),
     title: DynamicStringSchema.optional(),
     hoursLimit: DynamicNumberSchema,
     unit: DynamicStringSchema.optional(),
@@ -56,6 +62,8 @@ export const HourlyForecastChartApi = {
 export const MultiCityComparisonTableApi = {
   name: 'MultiCityComparisonTable',
   schema: z.object({
+    /** UI language (`pl` default, or `en`), typically bound to `/prefs/language`. */
+    language: DynamicStringSchema.optional(),
     title: DynamicStringSchema.optional(),
     timeframeLabel: DynamicStringSchema.optional(),
     unit: DynamicStringSchema.optional(),
@@ -68,6 +76,8 @@ export const MultiCityComparisonTableApi = {
 export const ActivityRecommendationBannerApi = {
   name: 'ActivityRecommendationBanner',
   schema: z.object({
+    /** UI language (`pl` default, or `en`), typically bound to `/prefs/language`. */
+    language: DynamicStringSchema.optional(),
     activity: DynamicStringSchema,
     verdict: DynamicStringSchema,
     headline: DynamicStringSchema,

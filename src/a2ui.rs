@@ -8,6 +8,49 @@ pub const WEATHER_CATALOG_ID: &str = "https://meteo-a2ui.dev/catalogs/weather/v1
 pub const BASIC_CATALOG_ID: &str =
     "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
 
+/// UI language for geocoded place names, server-composed text and catalog component labels.
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    /// Polish (default).
+    #[default]
+    #[serde(alias = "pl-PL", alias = "pl_PL", alias = "polish")]
+    Pl,
+    /// English.
+    #[serde(
+        alias = "en-US",
+        alias = "en-GB",
+        alias = "en_US",
+        alias = "en_GB",
+        alias = "english"
+    )]
+    En,
+}
+
+impl Language {
+    /// ISO 639-1 code used for Open-Meteo geocoding and the `/prefs/language` data model path.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Pl => "pl",
+            Self::En => "en",
+        }
+    }
+
+    /// Lenient parse used for A2UI action args (unknown values fall back to Polish).
+    pub fn from_value(value: Option<&Value>) -> Self {
+        value
+            .and_then(|v| serde_json::from_value::<Language>(v.clone()).ok())
+            .unwrap_or_default()
+    }
+
+    fn pick(self, pl: &'static str, en: &'static str) -> &'static str {
+        match self {
+            Self::Pl => pl,
+            Self::En => en,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum WeatherIntent {
@@ -38,11 +81,11 @@ impl ActivityKind {
         }
     }
 
-    pub fn display_pl(self) -> &'static str {
+    pub fn display(self, language: Language) -> &'static str {
         match self {
-            Self::Running => "Bieganie",
-            Self::Cycling => "Rower",
-            Self::Walking => "Spacer",
+            Self::Running => language.pick("Bieganie", "Running"),
+            Self::Cycling => language.pick("Rower", "Cycling"),
+            Self::Walking => language.pick("Spacer", "Walking"),
         }
     }
 }
@@ -57,11 +100,11 @@ pub enum TimeframeKind {
 }
 
 impl TimeframeKind {
-    pub fn label_pl(self) -> &'static str {
+    pub fn label(self, language: Language) -> &'static str {
         match self {
-            Self::Now => "Warunki bieżące",
-            Self::Today => "Prognoza na dziś",
-            Self::Weekend => "Porównanie weekendowe",
+            Self::Now => language.pick("Warunki bieżące", "Current conditions"),
+            Self::Today => language.pick("Prognoza na dziś", "Today's forecast"),
+            Self::Weekend => language.pick("Porównanie weekendowe", "Weekend comparison"),
         }
     }
 }
@@ -123,30 +166,42 @@ fn format_coords_label(report: &WeatherReport) -> String {
     )
 }
 
-fn build_aqi_data(report: &WeatherReport) -> Option<Value> {
+fn build_aqi_data(report: &WeatherReport, language: Language) -> Option<Value> {
     let aqi = num(&report.air_quality, "european_aqi")?;
     let pm25 = num(&report.air_quality, "pm2_5");
     let pm10 = num(&report.air_quality, "pm10");
 
     let (rating, advice) = if aqi <= 20.0 {
         (
-            "Dobra",
-            "Czyste powietrze — bez ograniczeń dla aktywności na zewnątrz.",
+            language.pick("Dobra", "Good"),
+            language.pick(
+                "Czyste powietrze — bez ograniczeń dla aktywności na zewnątrz.",
+                "Clean air — no restrictions on outdoor activity.",
+            ),
         )
     } else if aqi <= 40.0 {
         (
-            "Umiarkowana",
-            "Akceptowalna jakość powietrza dla większości osób.",
+            language.pick("Umiarkowana", "Fair"),
+            language.pick(
+                "Akceptowalna jakość powietrza dla większości osób.",
+                "Acceptable air quality for most people.",
+            ),
         )
     } else if aqi <= 60.0 {
         (
-            "Dostateczna",
-            "Przy dłuższym wysiłku wrażliwe osoby mogą odczuć dyskomfort.",
+            language.pick("Dostateczna", "Moderate"),
+            language.pick(
+                "Przy dłuższym wysiłku wrażliwe osoby mogą odczuć dyskomfort.",
+                "Sensitive people may feel discomfort during prolonged exertion.",
+            ),
         )
     } else {
         (
-            "Zła",
-            "Wysokie stężenie pyłów — rozważ trening w pomieszczeniu.",
+            language.pick("Zła", "Poor"),
+            language.pick(
+                "Wysokie stężenie pyłów — rozważ trening w pomieszczeniu.",
+                "High particulate levels — consider training indoors.",
+            ),
         )
     };
 
@@ -163,6 +218,7 @@ fn evaluate_activity_advice(
     report: &WeatherReport,
     activity: ActivityKind,
     hours_limit: u32,
+    language: Language,
 ) -> Value {
     let temp = num(&report.current, "temperature_2m").unwrap_or(10.0);
     let wind = num(&report.current, "wind_speed_10m").unwrap_or(0.0);
@@ -181,33 +237,43 @@ fn evaluate_activity_advice(
         })
         .unwrap_or(0.0);
 
-    let (verdict, headline) = if aqi.is_some_and(|v| v > 60.0) || wind > 45.0 || precip > 3.0 {
+    let (verdict, tail) = if aqi.is_some_and(|v| v > 60.0) || wind > 45.0 || precip > 3.0 {
         (
             "avoid",
-            format!("{}: lepiej przełożyć trening", activity.display_pl()),
+            language.pick("lepiej przełożyć trening", "better postpone your workout"),
         )
     } else if aqi.is_some_and(|v| v > 40.0) || max_precip_prob >= 60.0 || wind > 28.0 || temp < -5.0
     {
         (
             "caution",
-            format!("{}: warunki wymagają ostrożności", activity.display_pl()),
+            language.pick(
+                "warunki wymagają ostrożności",
+                "conditions call for caution",
+            ),
         )
     } else {
         (
             "recommended",
-            format!("{}: dobre warunki na wyjście", activity.display_pl()),
+            language.pick("dobre warunki na wyjście", "good conditions to head out"),
         )
     };
+    let headline = format!("{}: {}", activity.display(language), tail);
 
     let aqi_part = match aqi {
         Some(v) => format!("EU AQI {}", v.round() as i64),
-        None => "brak danych AQI".to_string(),
+        None => language.pick("brak danych AQI", "no AQI data").to_string(),
     };
 
-    let summary = format!(
-        "{}: {:.1}°C, wiatr {:.0} km/h, {}, maks. szansa opadów w ciągu {}h: {:.0}%.",
-        report.location.name, temp, wind, aqi_part, hours_limit, max_precip_prob
-    );
+    let summary = match language {
+        Language::Pl => format!(
+            "{}: {:.1}°C, wiatr {:.0} km/h, {}, maks. szansa opadów w ciągu {}h: {:.0}%.",
+            report.location.name, temp, wind, aqi_part, hours_limit, max_precip_prob
+        ),
+        Language::En => format!(
+            "{}: {:.1}°C, wind {:.0} km/h, {}, max. chance of precipitation within {}h: {:.0}%.",
+            report.location.name, temp, wind, aqi_part, hours_limit, max_precip_prob
+        ),
+    };
 
     json!({
         "verdict": verdict,
@@ -224,6 +290,7 @@ fn build_current_card_component(id: &str, base_path: &str, interactive: bool) ->
         "country": { "@path": format!("{base_path}/location/country") },
         "coordinatesLabel": { "@path": format!("{base_path}/location/coordinatesLabel") },
         "unit": { "@path": "/prefs/unit" },
+        "language": { "@path": "/prefs/language" },
         "temperatureC": { "@path": format!("{base_path}/current/temperature_2m") },
         "apparentTemperatureC": { "@path": format!("{base_path}/current/apparent_temperature") },
         "windSpeedKmh": { "@path": format!("{base_path}/current/wind_speed_10m") },
@@ -247,7 +314,8 @@ fn build_current_card_component(id: &str, base_path: &str, interactive: bool) ->
         let mut refresh_args = json!({
             "name": { "@path": format!("{base_path}/location/name") },
             "latitude": { "@path": format!("{base_path}/location/latitude") },
-            "longitude": { "@path": format!("{base_path}/location/longitude") }
+            "longitude": { "@path": format!("{base_path}/location/longitude") },
+            "language": { "@path": "/prefs/language" }
         });
         if !base_path.is_empty() {
             refresh_args["basePath"] = json!(base_path);
@@ -285,8 +353,9 @@ pub fn compose_single_city_a2ui(
     intent: WeatherIntent,
     activity: ActivityKind,
     hours_limit: Option<u32>,
+    language: Language,
 ) -> Vec<Value> {
-    let aqi_data = build_aqi_data(report);
+    let aqi_data = build_aqi_data(report, language);
     let effective_hours = hours_limit
         .unwrap_or(match intent {
             WeatherIntent::Activity => 3,
@@ -304,12 +373,13 @@ pub fn compose_single_city_a2ui(
             components.push(json!({
                 "id": "activity_banner",
                 "component": "ActivityRecommendationBanner",
-                "activity": format!("{} · {}", activity.display_pl(), report.location.name),
+                "activity": format!("{} · {}", activity.display(language), report.location.name),
                 "verdict": { "@path": "/advice/verdict" },
                 "headline": { "@path": "/advice/headline" },
                 "summary": { "@path": "/advice/summary" },
                 "unit": { "@path": "/prefs/unit" },
-                "primaryActionLabel": "Odśwież dane",
+                "language": { "@path": "/prefs/language" },
+                "primaryActionLabel": language.pick("Odśwież dane", "Refresh data"),
                 "primaryAction": {
                     "functionCall": {
                         "@call": "refreshWeather",
@@ -318,11 +388,12 @@ pub fn compose_single_city_a2ui(
                             "latitude": { "@path": "/location/latitude" },
                             "longitude": { "@path": "/location/longitude" },
                             "activity": { "@path": "/prefs/activity" },
-                            "hoursLimit": { "@path": "/prefs/hoursLimit" }
+                            "hoursLimit": { "@path": "/prefs/hoursLimit" },
+                            "language": { "@path": "/prefs/language" }
                         }
                     }
                 },
-                "secondaryActionLabel": "Przełącz °C / °F",
+                "secondaryActionLabel": language.pick("Przełącz °C / °F", "Toggle °C / °F"),
                 "secondaryAction": {
                     "functionCall": {
                         "@call": "switchUnit",
@@ -342,7 +413,8 @@ pub fn compose_single_city_a2ui(
                     "pm10": { "@path": "/airQuality/pm10" },
                     "activityContext": activity.as_context_str(),
                     "outdoorRating": { "@path": "/airQuality/rating" },
-                    "adviceText": { "@path": "/airQuality/advice" }
+                    "adviceText": { "@path": "/airQuality/advice" },
+                    "language": { "@path": "/prefs/language" }
                 }));
             }
 
@@ -350,16 +422,18 @@ pub fn compose_single_city_a2ui(
             components.push(json!({
                 "id": "hourly_chart",
                 "component": "HourlyForecastChart",
-                "title": "Okno pogodowe na trening",
+                "title": language.pick("Okno pogodowe na trening", "Workout weather window"),
                 "hoursLimit": { "@path": "/prefs/hoursLimit" },
                 "unit": { "@path": "/prefs/unit" },
+                "language": { "@path": "/prefs/language" },
                 "series": { "@path": "/hourly" },
                 "allowRangeSwitch": true,
                 "onRangeChange": {
                     "functionCall": {
                         "@call": "setForecastHours",
                         "args": {
-                            "hoursLimit": { "@path": "/prefs/hoursLimit" }
+                            "hoursLimit": { "@path": "/prefs/hoursLimit" },
+                            "language": { "@path": "/prefs/language" }
                         }
                     }
                 }
@@ -380,7 +454,8 @@ pub fn compose_single_city_a2ui(
                     "pm10": { "@path": "/airQuality/pm10" },
                     "activityContext": "general",
                     "outdoorRating": { "@path": "/airQuality/rating" },
-                    "adviceText": { "@path": "/airQuality/advice" }
+                    "adviceText": { "@path": "/airQuality/advice" },
+                    "language": { "@path": "/prefs/language" }
                 }));
             }
 
@@ -388,16 +463,18 @@ pub fn compose_single_city_a2ui(
             components.push(json!({
                 "id": "hourly_chart",
                 "component": "HourlyForecastChart",
-                "title": "Prognoza godzinowa",
+                "title": language.pick("Prognoza godzinowa", "Hourly forecast"),
                 "hoursLimit": { "@path": "/prefs/hoursLimit" },
                 "unit": { "@path": "/prefs/unit" },
+                "language": { "@path": "/prefs/language" },
                 "series": { "@path": "/hourly" },
                 "allowRangeSwitch": true,
                 "onRangeChange": {
                     "functionCall": {
                         "@call": "setForecastHours",
                         "args": {
-                            "hoursLimit": { "@path": "/prefs/hoursLimit" }
+                            "hoursLimit": { "@path": "/prefs/hoursLimit" },
+                            "language": { "@path": "/prefs/language" }
                         }
                     }
                 }
@@ -413,13 +490,14 @@ pub fn compose_single_city_a2ui(
     })];
     all_components.extend(components);
 
-    let advice = evaluate_activity_advice(report, activity, effective_hours);
+    let advice = evaluate_activity_advice(report, activity, effective_hours, language);
 
     let data_model = json!({
         "prefs": {
             "unit": "C",
             "hoursLimit": effective_hours,
             "activity": activity.as_context_str(),
+            "language": language.code(),
         },
         "location": {
             "name": report.location.name,
@@ -565,7 +643,11 @@ fn build_comparison_row(report: &WeatherReport, timeframe: TimeframeKind) -> Val
 }
 
 /// Composes an A2UI 1.0 multi-city comparison surface with table + per-city cards.
-pub fn compose_comparison_a2ui(reports: &[WeatherReport], timeframe: TimeframeKind) -> Vec<Value> {
+pub fn compose_comparison_a2ui(
+    reports: &[WeatherReport],
+    timeframe: TimeframeKind,
+    language: Language,
+) -> Vec<Value> {
     let rows: Vec<Value> = reports
         .iter()
         .map(|r| build_comparison_row(r, timeframe))
@@ -576,13 +658,14 @@ pub fn compose_comparison_a2ui(reports: &[WeatherReport], timeframe: TimeframeKi
     let mut components = vec![json!({
         "id": "comparison_table",
         "component": "MultiCityComparisonTable",
-        "title": timeframe.label_pl(),
+        "title": timeframe.label(language),
         "timeframeLabel": reports
             .iter()
             .map(|r| r.location.name.as_str())
             .collect::<Vec<_>>()
             .join(" · "),
         "unit": { "@path": "/prefs/unit" },
+        "language": { "@path": "/prefs/language" },
         "rows": { "@path": "/comparisonRows" },
         "selectedCityId": { "@path": "/prefs/selectedCity" },
         "onSelectCity": {
@@ -591,7 +674,8 @@ pub fn compose_comparison_a2ui(reports: &[WeatherReport], timeframe: TimeframeKi
                 "args": {
                     "city": { "@path": "/prefs/selectedCity" },
                     "latitude": { "@path": "/prefs/selectedCityLat" },
-                    "longitude": { "@path": "/prefs/selectedCityLon" }
+                    "longitude": { "@path": "/prefs/selectedCityLon" },
+                    "language": { "@path": "/prefs/language" }
                 }
             }
         }
@@ -614,13 +698,15 @@ pub fn compose_comparison_a2ui(reports: &[WeatherReport], timeframe: TimeframeKi
         "title": { "@path": "/focused/chartTitle" },
         "hoursLimit": { "@path": "/prefs/hoursLimit" },
         "unit": { "@path": "/prefs/unit" },
+        "language": { "@path": "/prefs/language" },
         "series": { "@path": "/focused/hourly" },
         "allowRangeSwitch": true,
         "onRangeChange": {
             "functionCall": {
                 "@call": "setForecastHours",
                 "args": {
-                    "hoursLimit": { "@path": "/prefs/hoursLimit" }
+                    "hoursLimit": { "@path": "/prefs/hoursLimit" },
+                    "language": { "@path": "/prefs/language" }
                 }
             }
         }
@@ -642,13 +728,14 @@ pub fn compose_comparison_a2ui(reports: &[WeatherReport], timeframe: TimeframeKi
             "selectedCity": first.map(|r| r.location.name.as_str()).unwrap_or(""),
             "selectedCityLat": first.map(|r| r.location.latitude).unwrap_or(0.0),
             "selectedCityLon": first.map(|r| r.location.longitude).unwrap_or(0.0),
+            "language": language.code(),
         },
         "comparisonRows": rows,
         "cities": city_nodes,
         "focused": {
             "chartTitle": first
-                .map(|r| format!("Szczegóły godzinowe: {}", r.location.name))
-                .unwrap_or_else(|| "Szczegóły godzinowe".to_string()),
+                .map(|r| hourly_details_title(&r.location.name, language))
+                .unwrap_or_else(|| hourly_details_label(language).to_string()),
             "hourly": first.map(|r| r.hourly.clone()).unwrap_or_else(|| json!({})),
         },
     });
@@ -664,6 +751,14 @@ pub fn compose_comparison_a2ui(reports: &[WeatherReport], timeframe: TimeframeKi
     })]
 }
 
+fn hourly_details_label(language: Language) -> &'static str {
+    language.pick("Szczegóły godzinowe", "Hourly details")
+}
+
+fn hourly_details_title(city: &str, language: Language) -> String {
+    format!("{}: {}", hourly_details_label(language), city)
+}
+
 /// Builds `updateDataModel` + `agentFunctionResponse` messages after a `refreshWeather` call.
 pub fn build_refresh_delta_messages(
     surface_id: &str,
@@ -672,6 +767,7 @@ pub fn build_refresh_delta_messages(
     base_path: Option<&str>,
     activity: ActivityKind,
     hours_limit: u32,
+    language: Language,
 ) -> Vec<Value> {
     if let Some(bp) = base_path
         .map(|s| s.trim_matches('/'))
@@ -715,7 +811,7 @@ pub fn build_refresh_delta_messages(
         }),
     ];
 
-    if let Some(aqi) = build_aqi_data(report) {
+    if let Some(aqi) = build_aqi_data(report, language) {
         messages.push(json!({
             "version": A2UI_VERSION,
             "updateDataModel": {
@@ -731,7 +827,7 @@ pub fn build_refresh_delta_messages(
         "updateDataModel": {
             "surfaceId": surface_id,
             "path": "/advice",
-            "value": evaluate_activity_advice(report, activity, hours_limit.clamp(1, 48)),
+            "value": evaluate_activity_advice(report, activity, hours_limit.clamp(1, 48), language),
         }
     }));
 
@@ -751,6 +847,7 @@ pub fn build_focus_city_delta_messages(
     surface_id: &str,
     function_call_id: &str,
     report: &WeatherReport,
+    language: Language,
 ) -> Vec<Value> {
     vec![
         json!({
@@ -767,7 +864,7 @@ pub fn build_focus_city_delta_messages(
                 "surfaceId": surface_id,
                 "path": "/focused",
                 "value": {
-                    "chartTitle": format!("Szczegóły godzinowe: {}", report.location.name),
+                    "chartTitle": hourly_details_title(&report.location.name, language),
                     "hourly": report.hourly,
                 },
             }
@@ -836,6 +933,7 @@ mod tests {
             WeatherIntent::Activity,
             ActivityKind::Running,
             None,
+            Language::Pl,
         );
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0]["version"], "1.0");
@@ -865,7 +963,7 @@ mod tests {
             sample_report("Kraków", Some(42.0)),
             sample_report("Zakopane", Some(19.0)),
         ];
-        let msgs = compose_comparison_a2ui(&reports, TimeframeKind::Weekend);
+        let msgs = compose_comparison_a2ui(&reports, TimeframeKind::Weekend, Language::Pl);
         let cs = &msgs[0]["createSurface"];
         let components = cs["components"].as_array().unwrap();
         let types: Vec<&str> = components
@@ -897,6 +995,7 @@ mod tests {
             WeatherIntent::Standard,
             ActivityKind::Running,
             None,
+            Language::Pl,
         );
         let components = msgs[0]["createSurface"]["components"].as_array().unwrap();
         let types: Vec<&str> = components
@@ -928,6 +1027,7 @@ mod tests {
             None,
             ActivityKind::Cycling,
             12,
+            Language::Pl,
         );
         let advice_msg = activity_delta
             .iter()
@@ -945,6 +1045,7 @@ mod tests {
             Some("/cities/1"),
             ActivityKind::Running,
             3,
+            Language::Pl,
         );
         assert_eq!(card_delta.len(), 2);
         assert_eq!(
@@ -954,6 +1055,207 @@ mod tests {
         assert_eq!(
             card_delta[1]["agentFunctionResponse"]["functionCallId"],
             "call-card"
+        );
+    }
+
+    fn collect_component_strings(components: &[Value], key: &str) -> Vec<String> {
+        components
+            .iter()
+            .filter_map(|c| c[key].as_str().map(str::to_string))
+            .collect()
+    }
+
+    #[test]
+    fn language_defaults_to_polish_and_accepts_locale_aliases() {
+        assert_eq!(Language::default(), Language::Pl);
+        assert_eq!(Language::from_value(None), Language::Pl);
+        assert_eq!(Language::from_value(Some(&json!("en"))), Language::En);
+        assert_eq!(Language::from_value(Some(&json!("en-US"))), Language::En);
+        assert_eq!(Language::from_value(Some(&json!("pl-PL"))), Language::Pl);
+        assert_eq!(Language::from_value(Some(&json!("xx"))), Language::Pl);
+        assert_eq!(Language::from_value(Some(&json!(42))), Language::Pl);
+        assert_eq!(Language::En.code(), "en");
+        assert_eq!(Language::Pl.code(), "pl");
+    }
+
+    #[test]
+    fn activity_intent_is_fully_polish_by_default() {
+        let report = sample_report("Warszawa", Some(19.0));
+        let msgs = compose_single_city_a2ui(
+            &report,
+            WeatherIntent::Activity,
+            ActivityKind::Running,
+            None,
+            Language::Pl,
+        );
+        let cs = &msgs[0]["createSurface"];
+        let components = cs["components"].as_array().unwrap();
+        assert_eq!(cs["dataModel"]["prefs"]["language"], "pl");
+        assert_eq!(components[1]["activity"], "Bieganie · Warszawa");
+        assert_eq!(components[1]["primaryActionLabel"], "Odśwież dane");
+        assert_eq!(components[1]["secondaryActionLabel"], "Przełącz °C / °F");
+        assert_eq!(components[3]["title"], "Okno pogodowe na trening");
+        assert_eq!(
+            cs["dataModel"]["advice"]["headline"],
+            "Bieganie: dobre warunki na wyjście"
+        );
+        assert!(
+            cs["dataModel"]["advice"]["summary"]
+                .as_str()
+                .unwrap()
+                .contains("wiatr")
+        );
+        assert_eq!(cs["dataModel"]["airQuality"]["rating"], "Dobra");
+    }
+
+    #[test]
+    fn activity_intent_renders_english_text_and_binds_language_everywhere() {
+        let report = sample_report("London", Some(19.0));
+        let msgs = compose_single_city_a2ui(
+            &report,
+            WeatherIntent::Activity,
+            ActivityKind::Running,
+            None,
+            Language::En,
+        );
+        let cs = &msgs[0]["createSurface"];
+        let components = cs["components"].as_array().unwrap();
+        let model = &cs["dataModel"];
+
+        assert_eq!(model["prefs"]["language"], "en");
+        assert_eq!(components[1]["activity"], "Running · London");
+        assert_eq!(components[1]["primaryActionLabel"], "Refresh data");
+        assert_eq!(components[1]["secondaryActionLabel"], "Toggle °C / °F");
+        assert_eq!(
+            components[1]["primaryAction"]["functionCall"]["args"]["language"]["@path"],
+            "/prefs/language"
+        );
+        assert_eq!(components[3]["title"], "Workout weather window");
+        assert_eq!(
+            model["advice"]["headline"],
+            "Running: good conditions to head out"
+        );
+        let summary = model["advice"]["summary"].as_str().unwrap();
+        assert!(summary.starts_with("London: 15.0°C, wind 10 km/h, EU AQI 19"));
+        assert_eq!(model["airQuality"]["rating"], "Good");
+        assert_eq!(
+            model["airQuality"]["advice"],
+            "Clean air — no restrictions on outdoor activity."
+        );
+
+        // Every weather-catalog component must receive the language binding.
+        for c in components.iter().skip(1) {
+            assert_eq!(c["language"]["@path"], "/prefs/language", "{c}");
+        }
+
+        // No Polish leftovers in server-composed text.
+        let all_text = serde_json::to_string(&msgs).unwrap();
+        for polish in [
+            "Bieganie",
+            "Odśwież",
+            "Przełącz",
+            "wiatr",
+            "Dobra",
+            "trening",
+        ] {
+            assert!(!all_text.contains(polish), "found Polish `{polish}`");
+        }
+    }
+
+    #[test]
+    fn standard_intent_uses_english_chart_title() {
+        let report = sample_report("London", None);
+        let msgs = compose_single_city_a2ui(
+            &report,
+            WeatherIntent::Standard,
+            ActivityKind::Running,
+            None,
+            Language::En,
+        );
+        let components = msgs[0]["createSurface"]["components"].as_array().unwrap();
+        assert_eq!(
+            collect_component_strings(components, "title"),
+            vec!["Hourly forecast"]
+        );
+        assert_eq!(
+            components[1]["onRefresh"]["functionCall"]["args"]["language"]["@path"],
+            "/prefs/language"
+        );
+    }
+
+    #[test]
+    fn compare_intent_localizes_title_and_focus_chart() {
+        let reports = vec![
+            sample_report("London", Some(16.0)),
+            sample_report("Paris", Some(42.0)),
+        ];
+        let en = compose_comparison_a2ui(&reports, TimeframeKind::Weekend, Language::En);
+        let cs = &en[0]["createSurface"];
+        assert_eq!(cs["components"][1]["title"], "Weekend comparison");
+        assert_eq!(cs["dataModel"]["prefs"]["language"], "en");
+        assert_eq!(
+            cs["dataModel"]["focused"]["chartTitle"],
+            "Hourly details: London"
+        );
+        assert_eq!(
+            cs["components"][1]["onSelectCity"]["functionCall"]["args"]["language"]["@path"],
+            "/prefs/language"
+        );
+
+        let pl = compose_comparison_a2ui(&reports, TimeframeKind::Now, Language::Pl);
+        let cs = &pl[0]["createSurface"];
+        assert_eq!(cs["components"][1]["title"], "Warunki bieżące");
+        assert_eq!(
+            cs["dataModel"]["focused"]["chartTitle"],
+            "Szczegóły godzinowe: London"
+        );
+    }
+
+    #[test]
+    fn refresh_and_focus_deltas_respect_language() {
+        let report = sample_report("London", Some(50.0));
+        let refresh = build_refresh_delta_messages(
+            "activity-london",
+            "call-r",
+            &report,
+            None,
+            ActivityKind::Walking,
+            3,
+            Language::En,
+        );
+        let advice = refresh
+            .iter()
+            .find(|m| m["updateDataModel"]["path"] == "/advice")
+            .unwrap();
+        assert_eq!(
+            advice["updateDataModel"]["value"]["headline"],
+            "Walking: conditions call for caution"
+        );
+        let aqi = refresh
+            .iter()
+            .find(|m| m["updateDataModel"]["path"] == "/airQuality")
+            .unwrap();
+        assert_eq!(aqi["updateDataModel"]["value"]["rating"], "Moderate");
+
+        let focus_en = build_focus_city_delta_messages(
+            "multi-city-comparison",
+            "call-f",
+            &report,
+            Language::En,
+        );
+        assert_eq!(
+            focus_en[1]["updateDataModel"]["value"]["chartTitle"],
+            "Hourly details: London"
+        );
+        let focus_pl = build_focus_city_delta_messages(
+            "multi-city-comparison",
+            "call-f",
+            &report,
+            Language::Pl,
+        );
+        assert_eq!(
+            focus_pl[1]["updateDataModel"]["value"]["chartTitle"],
+            "Szczegóły godzinowe: London"
         );
     }
 }
