@@ -1,6 +1,8 @@
 use meteo_mcp_rs::{
     open_meteo::OpenMeteoClient,
-    server::{DASHBOARD_HTML, MeteoServer, UI_MIME_TYPE, UI_RESOURCE_URI},
+    server::{
+        A2UI_HTML, A2UI_RESOURCE_URI, DASHBOARD_HTML, MeteoServer, UI_MIME_TYPE, UI_RESOURCE_URI,
+    },
 };
 use rmcp::{
     ClientHandler, RoleClient, RoleServer, ServerHandler, ServiceError,
@@ -152,7 +154,7 @@ async fn mcp_server_exposes_tools_ui_resource_and_handles_calls() {
 
     // 1. Verify tools list & MCP Apps _meta.ui visibility metadata
     let tools = mcp_client.list_tools(None).await.unwrap().tools;
-    assert_eq!(tools.len(), 2);
+    assert_eq!(tools.len(), 4);
 
     let dashboard_tool = tools
         .iter()
@@ -175,11 +177,38 @@ async fn mcp_server_exposes_tools_ui_resource_and_handles_calls() {
     let refresh_meta = refresh_tool.meta.as_ref().expect("refresh meta missing");
     assert_eq!(refresh_meta.0["ui"]["visibility"], json!(["app"]));
 
+    let adaptive_tool = tools
+        .iter()
+        .find(|t| t.name == "get_adaptive_weather")
+        .expect("get_adaptive_weather tool missing");
+    let adaptive_meta = adaptive_tool.meta.as_ref().expect("adaptive meta missing");
+    assert_eq!(
+        adaptive_meta.0["ui"]["resourceUri"],
+        json!(A2UI_RESOURCE_URI)
+    );
+    assert_eq!(adaptive_meta.0["ui"]["visibility"], json!(["model", "app"]));
+
+    let action_tool = tools
+        .iter()
+        .find(|t| t.name == "a2ui_weather_action")
+        .expect("a2ui_weather_action tool missing");
+    let action_meta = action_tool.meta.as_ref().expect("action meta missing");
+    assert_eq!(action_meta.0["ui"]["resourceUri"], json!(A2UI_RESOURCE_URI));
+    assert_eq!(action_meta.0["ui"]["visibility"], json!(["app"]));
+
     // 2. Verify UI resource listing and reading
     let resources = mcp_client.list_resources(None).await.unwrap().resources;
-    assert_eq!(resources.len(), 1);
-    assert_eq!(resources[0].uri, UI_RESOURCE_URI);
-    assert_eq!(resources[0].mime_type.as_deref(), Some(UI_MIME_TYPE));
+    assert_eq!(resources.len(), 2);
+    assert!(
+        resources
+            .iter()
+            .any(|r| r.uri == UI_RESOURCE_URI && r.mime_type.as_deref() == Some(UI_MIME_TYPE))
+    );
+    assert!(
+        resources
+            .iter()
+            .any(|r| r.uri == A2UI_RESOURCE_URI && r.mime_type.as_deref() == Some(UI_MIME_TYPE))
+    );
 
     let read_res = mcp_client
         .read_resource(ReadResourceRequestParams::new(UI_RESOURCE_URI))
@@ -197,6 +226,25 @@ async fn mcp_server_exposes_tools_ui_resource_and_handles_calls() {
             assert_eq!(mime_type.as_deref(), Some(UI_MIME_TYPE));
             assert_eq!(text, DASHBOARD_HTML);
             assert_eq!(meta.as_ref().unwrap().0["ui"]["prefersBorder"], json!(true));
+        }
+        other => panic!("expected text resource contents, got: {other:?}"),
+    }
+
+    let read_a2ui = mcp_client
+        .read_resource(ReadResourceRequestParams::new(A2UI_RESOURCE_URI))
+        .await
+        .unwrap();
+    assert_eq!(read_a2ui.contents.len(), 1);
+    match &read_a2ui.contents[0] {
+        ResourceContents::TextResourceContents {
+            uri,
+            mime_type,
+            text,
+            ..
+        } => {
+            assert_eq!(uri, A2UI_RESOURCE_URI);
+            assert_eq!(mime_type.as_deref(), Some(UI_MIME_TYPE));
+            assert_eq!(text, A2UI_HTML);
         }
         other => panic!("expected text resource contents, got: {other:?}"),
     }
@@ -244,6 +292,76 @@ async fn mcp_server_exposes_tools_ui_resource_and_handles_calls() {
     let refresh_structured = refresh_res.structured_content.unwrap();
     assert_eq!(refresh_structured["location"]["name"], json!("Berlin"));
     assert_eq!(refresh_structured["location"]["latitude"], json!(52.52));
+
+    // 6. Call get_adaptive_weather for activity intent (running)
+    let mut activity_args = serde_json::Map::new();
+    activity_args.insert("city".into(), json!("Warszawa"));
+    activity_args.insert("intent".into(), json!("activity"));
+    activity_args.insert("activity".into(), json!("running"));
+    let activity_res = mcp_client
+        .call_tool(CallToolRequestParams::new("get_adaptive_weather").with_arguments(activity_args))
+        .await
+        .unwrap();
+    assert_ne!(activity_res.is_error, Some(true));
+    assert_eq!(
+        activity_res.meta.as_ref().unwrap().0["ui"]["resourceUri"],
+        json!(A2UI_RESOURCE_URI)
+    );
+    let activity_structured = activity_res.structured_content.unwrap();
+    assert_eq!(activity_structured["a2uiVersion"], json!("1.0"));
+    let activity_msgs = activity_structured["a2uiMessages"].as_array().unwrap();
+    assert_eq!(
+        activity_msgs[0]["createSurface"]["dataModel"]["prefs"]["hoursLimit"],
+        json!(3)
+    );
+
+    // 7. Call get_adaptive_weather for multi-city weekend comparison
+    let mut compare_args = serde_json::Map::new();
+    compare_args.insert("cities".into(), json!(["Gdańsk", "Kraków", "Zakopane"]));
+    compare_args.insert("timeframe".into(), json!("weekend"));
+    let compare_res = mcp_client
+        .call_tool(CallToolRequestParams::new("get_adaptive_weather").with_arguments(compare_args))
+        .await
+        .unwrap();
+    assert_ne!(compare_res.is_error, Some(true));
+    let compare_msgs = compare_res.structured_content.unwrap()["a2uiMessages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        compare_msgs[0]["createSurface"]["dataModel"]["comparisonRows"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+
+    // 8. Call app-only a2ui_weather_action (focusCity & setForecastHours)
+    let mut focus_args = serde_json::Map::new();
+    focus_args.insert("surfaceId".into(), json!("multi-city-comparison"));
+    focus_args.insert("functionCallId".into(), json!("call-1"));
+    focus_args.insert("call".into(), json!("focusCity"));
+    focus_args.insert(
+        "args".into(),
+        json!({ "city": "Kraków", "latitude": 50.0647, "longitude": 19.945 }),
+    );
+    let focus_res = mcp_client
+        .call_tool(CallToolRequestParams::new("a2ui_weather_action").with_arguments(focus_args))
+        .await
+        .unwrap();
+    assert_ne!(focus_res.is_error, Some(true));
+    let focus_msgs = focus_res.structured_content.unwrap()["a2uiMessages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        focus_msgs[0]["updateDataModel"]["path"],
+        json!("/prefs/selectedCity")
+    );
+    assert_eq!(
+        focus_msgs[2]["agentFunctionResponse"]["functionCallId"],
+        json!("call-1")
+    );
 
     drop(mcp_client);
     let _ = server_task.await;
