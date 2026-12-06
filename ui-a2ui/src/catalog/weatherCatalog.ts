@@ -30,6 +30,7 @@ export const WEATHER_AGENT_FUNCTIONS: AgentFunction[] = [
       basePath: DynamicStringSchema.optional(),
       activity: DynamicStringSchema.optional(),
       hoursLimit: DynamicNumberSchema.optional(),
+      language: DynamicStringSchema.optional(),
     }),
     handler: noopAgentHandler,
     description: 'Refreshes Open-Meteo weather and AQI data via MCP refresh/action.',
@@ -48,6 +49,7 @@ export const WEATHER_AGENT_FUNCTIONS: AgentFunction[] = [
     returnType: 'object',
     schema: z.object({
       hoursLimit: DynamicNumberSchema,
+      language: DynamicStringSchema.optional(),
     }),
     handler: noopAgentHandler,
     description: 'Updates the hourly forecast chart horizon (e.g. 3h / 12h / 24h).',
@@ -59,6 +61,7 @@ export const WEATHER_AGENT_FUNCTIONS: AgentFunction[] = [
       city: DynamicStringSchema,
       latitude: DynamicNumberSchema,
       longitude: DynamicNumberSchema,
+      language: DynamicStringSchema.optional(),
     }),
     handler: noopAgentHandler,
     description: 'Selects a city from the comparison table and refreshes its live details via MCP.',

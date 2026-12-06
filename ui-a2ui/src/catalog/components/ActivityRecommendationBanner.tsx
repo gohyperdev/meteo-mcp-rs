@@ -1,16 +1,22 @@
 import { createComponentImplementation } from '@a2ui/react';
 import { ActivityRecommendationBannerApi } from '../schemas';
+import { strings } from '../i18n';
 
-const VERDICT_META: Record<string, { badgeClass: 'good' | 'fair' | 'poor'; label: string }> = {
-  recommended: { badgeClass: 'good', label: 'Polecane' },
-  caution: { badgeClass: 'fair', label: 'Z ostrożnością' },
-  avoid: { badgeClass: 'poor', label: 'Odradzane' },
+type VerdictKey = 'recommended' | 'caution' | 'avoid';
+
+const VERDICT_BADGE: Record<VerdictKey, 'good' | 'fair' | 'poor'> = {
+  recommended: 'good',
+  caution: 'fair',
+  avoid: 'poor',
 };
 
 export const ActivityRecommendationBannerImpl = createComponentImplementation(
   ActivityRecommendationBannerApi,
   ({ props }) => {
-    const verdict = VERDICT_META[props.verdict] ?? VERDICT_META.caution;
+    const t = strings(props.language);
+    const verdictKey: VerdictKey =
+      props.verdict in VERDICT_BADGE ? (props.verdict as VerdictKey) : 'caution';
+    const verdict = { badgeClass: VERDICT_BADGE[verdictKey], label: t.verdict[verdictKey] };
     const primaryAction =
       typeof props.primaryAction === 'function' ? props.primaryAction : undefined;
     const secondaryAction =
@@ -38,7 +44,7 @@ export const ActivityRecommendationBannerImpl = createComponentImplementation(
                   void primaryAction();
                 }}
               >
-                {props.primaryActionLabel || 'Odśwież dane'}
+                {props.primaryActionLabel || t.refreshData}
               </button>
             ) : null}
             {secondaryAction ? (
@@ -49,8 +55,7 @@ export const ActivityRecommendationBannerImpl = createComponentImplementation(
                   void secondaryAction();
                 }}
               >
-                {props.secondaryActionLabel ||
-                  `Przełącz na °${props.unit === 'F' ? 'C' : 'F'}`}
+                {props.secondaryActionLabel || t.switchTo(props.unit === 'F' ? 'C' : 'F')}
               </button>
             ) : null}
           </footer>

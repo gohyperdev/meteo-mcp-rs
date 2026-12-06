@@ -1,6 +1,7 @@
 import { createComponentImplementation } from '@a2ui/react';
 import { HourlyForecastChartApi } from '../schemas';
 import { convertTemp, formatHourLabel, wmoInfo } from '../utils';
+import { strings } from '../i18n';
 
 interface HourlySeries {
   time?: string[];
@@ -15,6 +16,7 @@ export const HourlyForecastChartImpl = createComponentImplementation(
   HourlyForecastChartApi,
   ({ props, context }) => {
     const unit = props.unit === 'F' ? 'F' : 'C';
+    const t = strings(props.language);
     const rawSeries = (props.series ?? {}) as HourlySeries;
     const times = Array.isArray(rawSeries.time) ? rawSeries.time : [];
     const tempsC = Array.isArray(rawSeries.temperature_2m) ? rawSeries.temperature_2m : [];
@@ -64,8 +66,8 @@ export const HourlyForecastChartImpl = createComponentImplementation(
       <article className="meteo-card">
         <header className="card-header">
           <div>
-            <span className="section-label">Prognoza godzinowa</span>
-            <h3 className="card-title">{props.title || `Najbliższe ${limit}h`}</h3>
+            <span className="section-label">{t.hourlyForecast}</span>
+            <h3 className="card-title">{props.title || t.nextHours(limit)}</h3>
           </div>
           <div className="topbar-controls">
             <span className="chart-legend">
@@ -75,11 +77,11 @@ export const HourlyForecastChartImpl = createComponentImplementation(
               </span>
               <span>
                 <span className="legend-dot" style={{ background: 'var(--precip-blue)' }} />
-                Opady (%)
+                {t.precipLegend}
               </span>
             </span>
             {props.allowRangeSwitch !== false ? (
-              <div className="topbar-controls" role="group" aria-label="Zakres godzin">
+              <div className="topbar-controls" role="group" aria-label={t.hourRange}>
                 {HOUR_PRESETS.map((h) => (
                   <button
                     key={h}
@@ -96,7 +98,7 @@ export const HourlyForecastChartImpl = createComponentImplementation(
         </header>
 
         {sliceTimes.length === 0 ? (
-          <p className="card-subtitle">Brak danych godzinowych do wyświetlenia.</p>
+          <p className="card-subtitle">{t.noHourlyData}</p>
         ) : (
           <div className="chart-scroll">
             <svg
@@ -104,7 +106,7 @@ export const HourlyForecastChartImpl = createComponentImplementation(
               width={width}
               height={height}
               role="img"
-              aria-label={`Wykres temperatury i opadów na ${limit} godzin`}
+              aria-label={t.chartAria(limit)}
               style={{ display: 'block', minWidth: '100%' }}
             >
               {/* Precipitation probability bars */}
@@ -143,7 +145,7 @@ export const HourlyForecastChartImpl = createComponentImplementation(
                 const cx = xAt(i);
                 const temp = sliceTemps[i] ?? 0;
                 const cy = yTemp(temp);
-                const wmo = wmoInfo(sliceCodes[i]);
+                const wmo = wmoInfo(sliceCodes[i], props.language);
                 return (
                   <g key={timeStr}>
                     <circle

@@ -1,6 +1,7 @@
 use crate::a2ui::{
-    A2UI_VERSION, ActivityKind, TimeframeKind, WeatherIntent, build_focus_city_delta_messages,
-    build_refresh_delta_messages, compose_comparison_a2ui, compose_single_city_a2ui,
+    A2UI_VERSION, ActivityKind, Language, TimeframeKind, WeatherIntent,
+    build_focus_city_delta_messages, build_refresh_delta_messages, compose_comparison_a2ui,
+    compose_single_city_a2ui,
 };
 use crate::open_meteo::{GeoLocation, OpenMeteoClient, WeatherReport};
 use rmcp::{
@@ -31,6 +32,8 @@ pub struct MeteoServer {
 pub struct WeatherQuery {
     #[schemars(description = "City name, e.g. Warsaw, Krakow, Gdansk")]
     pub city: String,
+    #[schemars(description = "Language for geocoded place and country names: pl (default) or en")]
+    pub language: Option<Language>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -63,6 +66,10 @@ pub struct AdaptiveWeatherQuery {
     pub hours: Option<u32>,
     #[schemars(description = "Comparison timeframe: now, today, or weekend")]
     pub timeframe: Option<TimeframeKind>,
+    #[schemars(
+        description = "UI language: pl (default) or en. Applies to geocoded place names, all server-composed text and A2UI component labels, and is preserved across interactive refreshes."
+    )]
+    pub language: Option<Language>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -78,7 +85,9 @@ pub struct A2uiActionQuery {
     )]
     pub call: String,
     #[serde(default)]
-    #[schemars(description = "Resolved function arguments from the A2UI renderer")]
+    #[schemars(
+        description = "Resolved function arguments from the A2UI renderer (may include `language`: pl or en, bound to /prefs/language)"
+    )]
     pub args: Value,
 }
 
@@ -201,15 +210,16 @@ impl MeteoServer {
 
     #[tool(
         name = "get_weather_dashboard",
-        description = "Fetches the full weather forecast with air quality (AQI) and opens the interactive MCP App weather dashboard."
+        description = "Fetches the full weather forecast with air quality (AQI) and opens the interactive MCP App weather dashboard. Optional `language` (pl default, or en) controls geocoded place names."
     )]
     async fn get_weather_dashboard(
         &self,
         Parameters(query): Parameters<WeatherQuery>,
     ) -> Result<CallToolResult, McpError> {
+        let language = query.language.unwrap_or_default();
         let report = self
             .client
-            .get_full_report(&query.city)
+            .get_full_report_with_language(&query.city, language.code())
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
@@ -257,7 +267,7 @@ impl MeteoServer {
 
     #[tool(
         name = "get_adaptive_weather",
-        description = "Composes an intent-driven A2UI 1.0 generative weather interface (activity readiness like running, multi-city comparison, or focused forecast) rendered in the A2UI MCP App host."
+        description = "Composes an intent-driven A2UI 1.0 generative weather interface (activity readiness like running, multi-city comparison, or focused forecast) rendered in the A2UI MCP App host. Set `language` to en for an English UI (default pl)."
     )]
     async fn get_adaptive_weather(
         &self,
@@ -288,6 +298,7 @@ impl MeteoServer {
             ));
         }
 
+        let language = query.language.unwrap_or_default();
         let resolved_intent = match query.intent {
             Some(i) => i,
             None if city_list.len() > 1 => WeatherIntent::Compare,
@@ -297,16 +308,16 @@ impl MeteoServer {
         if resolved_intent == WeatherIntent::Compare && city_list.len() > 1 {
             let reports = self
                 .client
-                .get_multi_city_reports(&city_list)
+                .get_multi_city_reports_with_language(&city_list, language.code())
                 .await
                 .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
             let timeframe = query.timeframe.unwrap_or_default();
-            let messages = compose_comparison_a2ui(&reports, timeframe);
+            let messages = compose_comparison_a2ui(&reports, timeframe, language);
             let names: Vec<&str> = reports.iter().map(|r| r.location.name.as_str()).collect();
             let summary = format!(
                 "Composed A2UI 1.0 comparison ({}) for: {}.",
-                timeframe.label_pl(),
+                timeframe.label(language),
                 names.join(", ")
             );
             return Ok(a2ui_tool_result(summary, messages, true));
@@ -314,19 +325,20 @@ impl MeteoServer {
 
         let report = self
             .client
-            .get_full_report(&city_list[0])
+            .get_full_report_with_language(&city_list[0], language.code())
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
         let activity = query.activity.unwrap_or_default();
-        let messages = compose_single_city_a2ui(&report, resolved_intent, activity, query.hours);
+        let messages =
+            compose_single_city_a2ui(&report, resolved_intent, activity, query.hours, language);
 
         let temp = &report.current["temperature_2m"];
         let aqi = &report.air_quality["european_aqi"];
         let summary = match resolved_intent {
             WeatherIntent::Activity => format!(
                 "Composed A2UI 1.0 {} readiness view for {} ({}°C, EU AQI: {}).",
-                activity.display_pl(),
+                activity.display(language),
                 report.location.name,
                 temp,
                 aqi
@@ -348,6 +360,7 @@ impl MeteoServer {
         &self,
         Parameters(action): Parameters<A2uiActionQuery>,
     ) -> Result<CallToolResult, McpError> {
+        let language = Language::from_value(action.args.get("language"));
         let messages = match action.call.as_str() {
             "refreshWeather" => {
                 let loc = parse_coords_from_args(&action.args, "name")?;
@@ -375,6 +388,7 @@ impl MeteoServer {
                     base_path,
                     activity,
                     hours_limit,
+                    language,
                 )
             }
             "focusCity" => {
@@ -388,6 +402,7 @@ impl MeteoServer {
                     &action.surface_id,
                     &action.function_call_id,
                     &report,
+                    language,
                 )
             }
             "setForecastHours" => {
@@ -410,7 +425,7 @@ impl MeteoServer {
                         "version": A2UI_VERSION,
                         "agentFunctionResponse": {
                             "functionCallId": action.function_call_id,
-                            "value": { "hoursLimit": hours },
+                            "value": { "hoursLimit": hours, "language": language.code() },
                         }
                     }),
                 ]

@@ -56,10 +56,12 @@ async fn spawn_mock_open_meteo() -> String {
                     .collect();
 
                 let body = if path.starts_with("/geo") {
+                    // Mirror Open-Meteo geocoding: names are localized via `language=`.
+                    let english = path.contains("language=en");
                     json!({
                         "results": [{
-                            "name": "Gdańsk",
-                            "country": "Poland",
+                            "name": if english { "London" } else { "Gdańsk" },
+                            "country": if english { "United Kingdom" } else { "Poland" },
                             "latitude": 54.352,
                             "longitude": 18.6466,
                             "timezone": "Europe/Warsaw"
@@ -361,6 +363,79 @@ async fn mcp_server_exposes_tools_ui_resource_and_handles_calls() {
     assert_eq!(
         focus_msgs[2]["agentFunctionResponse"]["functionCallId"],
         json!("call-1")
+    );
+
+    // 9. get_adaptive_weather exposes a `language` option and renders English on request
+    let adaptive_schema = serde_json::to_value(&adaptive_tool.input_schema).unwrap();
+    assert!(
+        adaptive_schema["properties"]["language"].is_object(),
+        "language property missing from get_adaptive_weather schema: {adaptive_schema}"
+    );
+
+    let mut en_args = serde_json::Map::new();
+    en_args.insert("city".into(), json!("London"));
+    en_args.insert("intent".into(), json!("activity"));
+    en_args.insert("activity".into(), json!("running"));
+    en_args.insert("language".into(), json!("en"));
+    let en_res = mcp_client
+        .call_tool(CallToolRequestParams::new("get_adaptive_weather").with_arguments(en_args))
+        .await
+        .unwrap();
+    assert_ne!(en_res.is_error, Some(true));
+    let en_surface = en_res.structured_content.unwrap()["a2uiMessages"][0]["createSurface"].clone();
+    assert_eq!(en_surface["dataModel"]["location"]["name"], json!("London"));
+    assert_eq!(en_surface["dataModel"]["prefs"]["language"], json!("en"));
+    assert_eq!(
+        en_surface["components"][1]["activity"],
+        json!("Running · London")
+    );
+    assert_eq!(
+        en_surface["dataModel"]["advice"]["headline"],
+        json!("Running: good conditions to head out")
+    );
+
+    // Default remains Polish (geocoding + text)
+    let pl_surface = activity_msgs[0]["createSurface"].clone();
+    assert_eq!(pl_surface["dataModel"]["location"]["name"], json!("Gdańsk"));
+    assert_eq!(pl_surface["dataModel"]["prefs"]["language"], json!("pl"));
+    assert_eq!(
+        pl_surface["components"][1]["activity"],
+        json!("Bieganie · Gdańsk")
+    );
+
+    // 10. refreshWeather keeps the language passed back by the renderer
+    let mut refresh_en_args = serde_json::Map::new();
+    refresh_en_args.insert("surfaceId".into(), json!("activity-london"));
+    refresh_en_args.insert("functionCallId".into(), json!("call-2"));
+    refresh_en_args.insert("call".into(), json!("refreshWeather"));
+    refresh_en_args.insert(
+        "args".into(),
+        json!({
+            "name": "London",
+            "latitude": 51.5085,
+            "longitude": -0.1257,
+            "activity": "cycling",
+            "hoursLimit": 3,
+            "language": "en"
+        }),
+    );
+    let refresh_en = mcp_client
+        .call_tool(
+            CallToolRequestParams::new("a2ui_weather_action").with_arguments(refresh_en_args),
+        )
+        .await
+        .unwrap();
+    let refresh_en_msgs = refresh_en.structured_content.unwrap()["a2uiMessages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let advice = refresh_en_msgs
+        .iter()
+        .find(|m| m["updateDataModel"]["path"] == json!("/advice"))
+        .expect("advice delta");
+    assert_eq!(
+        advice["updateDataModel"]["value"]["headline"],
+        json!("Cycling: good conditions to head out")
     );
 
     drop(mcp_client);

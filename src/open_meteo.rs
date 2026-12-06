@@ -69,7 +69,13 @@ impl OpenMeteoClient {
         }
     }
 
+    /// Geocodes a city name with Polish place names (default behaviour).
     pub async fn geocode(&self, city: &str) -> Result<GeoLocation> {
+        self.geocode_with_language(city, "pl").await
+    }
+
+    /// Geocodes a city name, returning place/country names in the given ISO 639-1 language.
+    pub async fn geocode_with_language(&self, city: &str, language: &str) -> Result<GeoLocation> {
         let trimmed = city.trim();
         if trimmed.is_empty() {
             return Err(anyhow!("City name must not be empty"));
@@ -81,7 +87,7 @@ impl OpenMeteoClient {
             .query(&[
                 ("name", trimmed),
                 ("count", "1"),
-                ("language", "pl"),
+                ("language", language),
                 ("format", "json"),
             ])
             .send()
@@ -99,12 +105,31 @@ impl OpenMeteoClient {
     }
 
     pub async fn get_full_report(&self, city: &str) -> Result<WeatherReport> {
-        let loc = self.geocode(city).await?;
+        self.get_full_report_with_language(city, "pl").await
+    }
+
+    /// Like [`Self::get_full_report`], but geocodes names in the given ISO 639-1 language.
+    pub async fn get_full_report_with_language(
+        &self,
+        city: &str,
+        language: &str,
+    ) -> Result<WeatherReport> {
+        let loc = self.geocode_with_language(city, language).await?;
         self.get_report_by_coords(loc).await
     }
 
     /// Fetches full reports for 1..=6 cities concurrently, preserving the input order.
     pub async fn get_multi_city_reports(&self, cities: &[String]) -> Result<Vec<WeatherReport>> {
+        self.get_multi_city_reports_with_language(cities, "pl")
+            .await
+    }
+
+    /// Like [`Self::get_multi_city_reports`], but geocodes names in the given language.
+    pub async fn get_multi_city_reports_with_language(
+        &self,
+        cities: &[String],
+        language: &str,
+    ) -> Result<Vec<WeatherReport>> {
         let cleaned: Vec<String> = cities
             .iter()
             .map(|c| c.trim().to_string())
@@ -121,8 +146,11 @@ impl OpenMeteoClient {
         let mut join_set = tokio::task::JoinSet::new();
         for (idx, city) in cleaned.into_iter().enumerate() {
             let client = self.clone();
+            let language = language.to_string();
             join_set.spawn(async move {
-                let report = client.get_full_report(&city).await?;
+                let report = client
+                    .get_full_report_with_language(&city, &language)
+                    .await?;
                 Ok::<(usize, WeatherReport), anyhow::Error>((idx, report))
             });
         }
@@ -361,5 +389,43 @@ mod tests {
             .unwrap();
         assert_eq!(report.current["temperature_2m"], 10.0);
         assert!(report.air_quality.is_null());
+    }
+
+    #[tokio::test]
+    async fn geocoding_forwards_requested_language() {
+        let base = spawn_mock_server(|path| {
+            let name = if path.contains("language=en") {
+                "London"
+            } else if path.contains("language=pl") {
+                "Londyn"
+            } else {
+                "?"
+            };
+            (
+                "200 OK",
+                json!({
+                    "results": [{
+                        "name": name,
+                        "country": "UK",
+                        "latitude": 51.5085,
+                        "longitude": -0.1257,
+                        "timezone": "Europe/London"
+                    }]
+                })
+                .to_string(),
+            )
+        })
+        .await;
+
+        let client = OpenMeteoClient::with_endpoints(
+            format!("{base}/geo"),
+            format!("{base}/forecast"),
+            format!("{base}/aqi"),
+        );
+
+        let default_loc = client.geocode("London").await.unwrap();
+        assert_eq!(default_loc.name, "Londyn");
+        let en_loc = client.geocode_with_language("London", "en").await.unwrap();
+        assert_eq!(en_loc.name, "London");
     }
 }

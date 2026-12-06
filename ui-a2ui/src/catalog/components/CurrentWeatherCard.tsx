@@ -1,12 +1,14 @@
 import { createComponentImplementation } from '@a2ui/react';
 import { CurrentWeatherCardApi } from '../schemas';
 import { formatTemp, wmoInfo } from '../utils';
+import { strings } from '../i18n';
 
 export const CurrentWeatherCardImpl = createComponentImplementation(
   CurrentWeatherCardApi,
   ({ props }) => {
     const unit = props.unit === 'F' ? 'F' : 'C';
-    const wmo = wmoInfo(props.weatherCode);
+    const t = strings(props.language);
+    const wmo = wmoInfo(props.weatherCode, props.language);
     const onRefresh = typeof props.onRefresh === 'function' ? props.onRefresh : undefined;
     const onToggleUnit = typeof props.onToggleUnit === 'function' ? props.onToggleUnit : undefined;
 
@@ -42,7 +44,7 @@ export const CurrentWeatherCardImpl = createComponentImplementation(
                   void onRefresh();
                 }}
               >
-                Odśwież
+                {t.refresh}
               </button>
             ) : null}
           </div>
@@ -55,30 +57,30 @@ export const CurrentWeatherCardImpl = createComponentImplementation(
           <div>
             <div className="temp-display">{formatTemp(props.temperatureC, unit)}</div>
             <div className="card-subtitle">
-              {wmo.label} · Odczuwalna {formatTemp(props.apparentTemperatureC, unit)}
+              {wmo.label} · {t.feelsLike} {formatTemp(props.apparentTemperatureC, unit)}
             </div>
           </div>
         </div>
 
         <div className="metrics-grid">
           <div className="metric-item">
-            <span className="metric-label">Wiatr</span>
+            <span className="metric-label">{t.wind}</span>
             <span className="metric-value">{props.windSpeedKmh.toFixed(1)} km/h</span>
           </div>
           <div className="metric-item">
-            <span className="metric-label">Wilgotność</span>
+            <span className="metric-label">{t.humidity}</span>
             <span className="metric-value">
               {typeof props.humidityPct === 'number' ? `${Math.round(props.humidityPct)}%` : '—'}
             </span>
           </div>
           <div className="metric-item">
-            <span className="metric-label">Ciśnienie</span>
+            <span className="metric-label">{t.pressure}</span>
             <span className="metric-value">
               {typeof props.pressureHpa === 'number' ? `${Math.round(props.pressureHpa)} hPa` : '—'}
             </span>
           </div>
           <div className="metric-item">
-            <span className="metric-label">Opady</span>
+            <span className="metric-label">{t.precipitation}</span>
             <span className="metric-value">
               {typeof props.precipitationMm === 'number'
                 ? `${props.precipitationMm.toFixed(1)} mm`
